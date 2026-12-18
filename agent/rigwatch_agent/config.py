@@ -43,7 +43,7 @@ class Settings:
         settings = cls()
         path = data_dir / "config.json"
         if path.is_file():
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))  # Windows PowerShell writes a BOM
             known = {f.name for f in fields(cls)}
             for key, value in raw.items():
                 if key in known:

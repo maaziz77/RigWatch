@@ -75,7 +75,8 @@ class Collector:
             if self.lhm and self.lhm.available:
                 hw = self.lhm.read()
                 for key in ("temp_c", "power_w", "freq_mhz"):
-                    if hw["cpu"].get(key) is not None:
+                    # The clock from Windows counters (what Task Manager shows) wins over LHM's per-core average.
+                    if hw["cpu"].get(key) is not None and (key != "freq_mhz" or cpu[key] is None):
                         cpu[key] = hw["cpu"][key]
                 lhm_nvidia = [g for g in hw["gpus"] if g["vendor"] == "nvidia"]
                 if gpus:
