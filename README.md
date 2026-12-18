@@ -57,6 +57,24 @@ For PCs without Python (from the repository root, after the install above):
 This writes `build\dist\rigwatch-agent\`. Copy that folder to the PC, with the LibreHardwareMonitor DLLs in
 `vendor\LibreHardwareMonitor\` inside it.
 
+## Install on a PC (runs at boot, with temperatures)
+
+From an administrator PowerShell, with the built folder and (optionally) the
+[PawnIO](https://pawnio.eu) installer next to the scripts:
+
+```powershell
+.\install-agent.ps1 -Source .\rigwatch-agent -Name "Gaming PC" -PawnIO .\PawnIO_setup.exe
+```
+
+- Installs to `C:\Program Files\RigWatch` and registers the scheduled task **RigWatch Agent** (SYSTEM, at startup,
+  restarts if it stops, waits for Tailscale at boot).
+- Settings, token and log live in `C:\ProgramData\RigWatch`, readable only by administrators.
+  The token is in `C:\ProgramData\RigWatch\token`.
+- Adds a firewall rule for port 8766 from Tailscale addresses only.
+- `-PawnIO` installs the driver (after checking its signature) so CPU temperature and power work.
+- Run it again to update the agent; the token and name are kept. `uninstall-agent.ps1` removes it
+  (`-Purge` also deletes the settings and token).
+
 ## Test
 
 ```powershell
