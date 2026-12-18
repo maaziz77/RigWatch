@@ -1,0 +1,66 @@
+"""Settings and the access token.
+
+Settings come from defaults, then `config.json` in the data folder, then the command line.
+The token is created on first start and kept in the data folder (`token`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import socket
+import sys
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+DEFAULT_PORT = 8766
+MIN_INTERVAL_MS = 250
+
+
+def default_data_dir() -> Path:
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(base) / "RigWatch"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "RigWatch"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rigwatch"
+
+
+@dataclass
+class Settings:
+    name: str = field(default_factory=socket.gethostname)
+    port: int = DEFAULT_PORT
+    # "tailscale" (Tailscale addresses + 127.0.0.1), "all" (every interface) or a comma-separated list of addresses.
+    bind: str = "tailscale"
+    interval_ms: int = 1000
+    # Folder that holds LibreHardwareMonitorLib.dll (Windows). Empty: look next to the agent, then RIGWATCH_LHM_DIR.
+    lhm_dir: str = ""
+    use_lhm: bool = True
+
+    @classmethod
+    def load(cls, data_dir: Path) -> "Settings":
+        settings = cls()
+        path = data_dir / "config.json"
+        if path.is_file():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            known = {f.name for f in fields(cls)}
+            for key, value in raw.items():
+                if key in known:
+                    setattr(settings, key, value)
+        settings.interval_ms = max(MIN_INTERVAL_MS, int(settings.interval_ms))
+        return settings
+
+
+def load_or_create_token(data_dir: Path) -> str:
+    path = data_dir / "token"
+    if path.is_file():
+        token = path.read_text(encoding="utf-8").strip()
+        if token:
+            return token
+    data_dir.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    path.write_text(token, encoding="utf-8")
+    if sys.platform != "win32":
+        path.chmod(0o600)
+    return token

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rigwatch-agent"
+version = "0.1.0"
+description = "Streams live PC metrics (CPU, GPU, temperatures, RAM, storage, network) over a websocket"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "websockets>=14",
+    "psutil>=6",
+    "nvidia-ml-py>=12",
+    "pythonnet>=3.0; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "pyinstaller>=6"]
+
+[project.scripts]
+rigwatch-agent = "rigwatch_agent.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["rigwatch_agent*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
