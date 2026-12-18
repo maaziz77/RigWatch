@@ -36,6 +36,7 @@ final class RigWatchUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["pcName-2"].label, "Workstation")
         sleep(3)
         shot(app, "01-split-landscape")
+        XCTAssertTrue(app.otherElements["tile-CPU temp"].firstMatch.exists || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CPU TEMP'")).firstMatch.exists)
         for metric in ["GPU", "Temps", "Network"] {
             app.buttons[metric].firstMatch.tap()
             sleep(1)
@@ -47,6 +48,7 @@ final class RigWatchUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         shot(app, "04-split-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
     }
 
     func testWelcomeAndAddressErrors() {
@@ -85,7 +87,7 @@ final class RigWatchUITests: XCTestCase {
         let code = app.staticTexts["pairCode"]
         XCTAssertTrue(code.waitForExistence(timeout: 15), "no pairing code shown")
         shot(app, "10-pair-code-\(address)")
-        print("PAIRING CODE: \(code.value ?? "?")")
+        print("PAIRING CODE: \(String(describing: code.value ?? "?"))")
         let done = app.buttons["pairDone"]
         XCTAssertTrue(done.waitForExistence(timeout: 130), "the PC didn't approve in time")
         shot(app, "11-paired-\(address)")

@@ -172,24 +172,27 @@ private struct ReconnectingPill: View {
 
 // MARK: - Metrics
 
-/// The cards. Each one reads only its own part of the sample.
+/// A collage of square tiles, one number each, then the history graph and the drives.
 struct PCMetrics: View {
     let connection: PCConnection
     let sample: Sample
     @State private var metric: HistoryMetric = .cpu
     @State private var range: HistoryRange = .m5
+    @State private var width: CGFloat = 0
+
+    /// 8 tiles: 8, 4 or 2 per row, so rows always come out even.
+    private var columns: [GridItem] {
+        let count = width >= 8 * 100 + 7 * 12 ? 8 : width >= 4 * 100 + 3 * 12 ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 600), spacing: 14)], spacing: 14) {
-                    CPUCard(cpu: sample.cpu, vendor: connection.cpuVendor, threads: connection.hello?.host.cpuThreads)
-                    ForEach(sample.gpus) { gpu in
-                        GPUCard(gpu: gpu, vendor: connection.gpuVendor(gpu))
-                    }
-                    MemoryCard(memory: sample.memory)
-                    NetworkCard(network: sample.network, uptime: sample.uptimeS, hello: connection.hello)
+            VStack(spacing: 12) {
+                LazyVGrid(columns: columns, spacing: 12) {
+                    tiles
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 HistoryCard(connection: connection, metric: $metric, range: $range)
                 StorageCard(storage: sample.storage)
             }
@@ -198,114 +201,73 @@ struct PCMetrics: View {
         }
         .scrollIndicators(.hidden)
     }
+
+    @ViewBuilder private var tiles: some View {
+        let cpu = sample.cpu, cpuTint = connection.cpuVendor.tint
+        let gpu = sample.gpus.first, gpuTint = connection.primaryGPUVendor.tint
+        let noSensors = connection.hello.map { !$0.capabilities.lhm } ?? false
+        let mem = sample.memory
+        Tile(label: "CPU load", value: Fmt.percent(cpu.usage), detail: Fmt.mhz(cpu.freqMhz), tint: cpuTint,
+             fraction: cpu.usage.map { $0 / 100 })
+        Tile(label: "CPU temp", value: Fmt.temp(cpu.tempC),
+             detail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW),
+             tint: hot(cpu.tempC, 90) ? Theme.orange : cpuTint, fraction: cpu.tempC.map { $0 / 100 })
+        if let gpu {
+            Tile(label: "GPU load", value: Fmt.percent(gpu.usage), detail: Fmt.watts(gpu.powerW), tint: gpuTint,
+                 fraction: gpu.usage.map { $0 / 100 })
+            Tile(label: "GPU temp", value: Fmt.temp(gpu.tempC),
+                 detail: gpu.hotspotC.map { "hot spot \(Fmt.temp($0))" } ?? Fmt.mhz(gpu.clockMhz),
+                 tint: hot(gpu.tempC, 85) ? Theme.orange : gpuTint, fraction: gpu.tempC.map { $0 / 100 })
+        }
+        Tile(label: "RAM", value: Fmt.percent(mem.percent),
+             detail: "\(Fmt.bytes(mem.used)) of \(Fmt.bytes(mem.total))", tint: Theme.lime, fraction: mem.percent / 100)
+        if let gpu, let used = gpu.memUsed, let total = gpu.memTotal, total > 0 {
+            Tile(label: "VRAM", value: Fmt.bytes(used), detail: "of \(Fmt.bytes(total))", tint: gpuTint,
+                 fraction: Double(used) / Double(total))
+        }
+        Tile(label: "Network", value: Fmt.rate(sample.network.downBps), detail: "up \(Fmt.rate(sample.network.upBps))",
+             tint: Theme.lime, fraction: nil, valueSize: 30)
+        if let fullest = sample.storage.volumes.max(by: { $0.percent < $1.percent }) {
+            Tile(label: "Storage", value: Fmt.percent(fullest.percent),
+                 detail: "\(fullest.mount.replacingOccurrences(of: "\\", with: "")) \(Fmt.bytes(fullest.free)) free",
+                 tint: fullest.percent >= 90 ? Theme.orange : Theme.lime, fraction: fullest.percent / 100)
+        }
+    }
 }
 
 private func hot(_ t: Double?, _ limit: Double) -> Bool { (t ?? 0) >= limit }
 
-struct CPUCard: View {
-    let cpu: Sample.CPU
-    let vendor: Vendor
-    let threads: Int?
+/// One square in the collage: label, a big number, one line of detail, and a thin bar.
+struct Tile: View {
+    let label: String
+    let value: String
+    let detail: String
+    let tint: Color
+    let fraction: Double?
+    var valueSize: CGFloat = 46
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    SectionLabel(text: "CPU")
-                    Spacer()
-                    VendorChip(vendor: vendor)
-                }
-                HStack(spacing: 18) {
-                    RingGauge(value: cpu.usage, tint: vendor.tint, caption: "LOAD")
-                    VStack(alignment: .leading, spacing: 10) {
-                        Stat(label: "Temp", value: Fmt.temp(cpu.tempC), tint: hot(cpu.tempC, 90) ? Theme.orange : vendor.tint, size: 34)
-                        HStack(spacing: 18) {
-                            Stat(label: "Clock", value: Fmt.mhz(cpu.freqMhz), size: 20)
-                            Stat(label: "Power", value: Fmt.watts(cpu.powerW), size: 20)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                CoreBars(values: cpu.perCore, tint: vendor.tint)
-                    .frame(height: 30)
-                Text("\(cpu.perCore.count) threads").font(Theme.body(11, 700)).foregroundStyle(Theme.muted)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label.uppercased()).font(Theme.body(10, 800)).tracking(1).foregroundStyle(Theme.muted)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(Theme.display(valueSize))
+                .foregroundStyle(tint)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(detail).font(Theme.body(11, 700)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 6)
+            Bar(fraction: fraction, tint: tint, height: 5, warnAt: 2)
+                .opacity(fraction == nil ? 0 : 1)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("cpuCard")
-    }
-}
-
-struct GPUCard: View {
-    let gpu: Sample.GPU
-    let vendor: Vendor
-
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    SectionLabel(text: "GPU")
-                    Spacer()
-                    VendorChip(vendor: vendor)
-                }
-                HStack(spacing: 18) {
-                    RingGauge(value: gpu.usage, tint: vendor.tint, caption: "LOAD")
-                    VStack(alignment: .leading, spacing: 10) {
-                        Stat(label: "Temp", value: Fmt.temp(gpu.tempC), tint: hot(gpu.tempC, 85) ? Theme.orange : vendor.tint,
-                             size: 34, detail: gpu.hotspotC.map { "hot spot \(Fmt.temp($0))" })
-                        HStack(spacing: 18) {
-                            Stat(label: "Power", value: Fmt.watts(gpu.powerW), size: 20)
-                            Stat(label: "Clock", value: Fmt.mhz(gpu.clockMhz), size: 20)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("VRAM").font(Theme.body(11, 700)).foregroundStyle(Theme.muted)
-                        Spacer()
-                        Text("\(Fmt.bytes(gpu.memUsed)) / \(Fmt.bytes(gpu.memTotal))")
-                            .font(Theme.body(12, 800)).monospacedDigit()
-                    }
-                    Bar(fraction: vramFraction, tint: vendor.tint, warnAt: 0.95)
-                }
-                Text(gpu.name + (gpu.fanPct.map { " · fan \(Fmt.percent($0))" } ?? ""))
-                    .font(Theme.body(11, 700)).foregroundStyle(Theme.muted).lineLimit(1)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("gpuCard")
-    }
-
-    private var vramFraction: Double? {
-        guard let u = gpu.memUsed, let t = gpu.memTotal, t > 0 else { return nil }
-        return Double(u) / Double(t)
-    }
-}
-
-struct MemoryCard: View {
-    let memory: Sample.Memory
-
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionLabel(text: "Memory")
-                HStack(spacing: 18) {
-                    RingGauge(value: memory.percent, tint: Theme.lime, caption: "USED")
-                    VStack(alignment: .leading, spacing: 10) {
-                        Stat(label: "In use", value: Fmt.bytes(memory.used), size: 34, detail: "of \(Fmt.bytes(memory.total))")
-                        HStack(spacing: 18) {
-                            Stat(label: "Free", value: Fmt.bytes(memory.available), size: 20)
-                            Stat(label: "Swap", value: Fmt.percent(memory.swapPercent), size: 20)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                Bar(fraction: memory.percent / 100, tint: Theme.lime)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("memoryCard")
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .aspectRatio(1, contentMode: .fit)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous).strokeBorder(Theme.stroke))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("tile-\(label)")
     }
 }
 
@@ -370,39 +332,38 @@ struct HistoryCard: View {
     }
 }
 
+/// Space per volume and each drive's temperature, kept short.
 struct StorageCard: View {
     let storage: Sample.Storage
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Storage")
-                ForEach(storage.volumes) { v in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(v.mount.replacingOccurrences(of: "\\", with: "")).font(Theme.display(22))
-                            Text("\(Fmt.bytes(v.free)) free of \(Fmt.bytes(v.total))")
-                                .font(Theme.body(12, 700)).foregroundStyle(Theme.muted)
-                            Spacer()
-                            Text(Fmt.percent(v.percent)).font(Theme.body(13, 800)).monospacedDigit()
-                                .foregroundStyle(v.percent >= 90 ? Theme.orange : Theme.text)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], spacing: 10) {
+                    ForEach(storage.volumes) { v in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(v.mount.replacingOccurrences(of: "\\", with: "")).font(Theme.display(20))
+                                Text("\(Fmt.bytes(v.free)) free").font(Theme.body(11, 700)).foregroundStyle(Theme.muted)
+                                Spacer()
+                                Text(Fmt.percent(v.percent)).font(Theme.body(12, 800)).monospacedDigit()
+                                    .foregroundStyle(v.percent >= 90 ? Theme.orange : Theme.text)
+                            }
+                            Bar(fraction: v.percent / 100, tint: Theme.lime, height: 5)
                         }
-                        Bar(fraction: v.percent / 100, tint: Theme.lime)
                     }
                 }
-                if !storage.drives.isEmpty {
-                    Divider().overlay(Theme.stroke)
-                    ForEach(storage.drives) { d in
-                        HStack(spacing: 10) {
-                            Image(systemName: "internaldrive").foregroundStyle(Theme.muted)
-                            Text(d.name).font(Theme.body(13, 700)).lineLimit(1)
-                            Spacer(minLength: 6)
-                            Label(Fmt.rate(d.readBps), systemImage: "arrow.down").labelStyle(RateLabel())
-                            Label(Fmt.rate(d.writeBps), systemImage: "arrow.up").labelStyle(RateLabel())
-                            Text(Fmt.temp(d.tempC))
-                                .font(Theme.body(13, 800)).monospacedDigit()
-                                .foregroundStyle(hot(d.tempC, 65) ? Theme.orange : Theme.text)
-                                .frame(minWidth: 34, alignment: .trailing)
+                let temps = storage.drives.filter { $0.tempC != nil }
+                if !temps.isEmpty {
+                    HStack(spacing: 14) {
+                        ForEach(temps) { d in
+                            HStack(spacing: 5) {
+                                Image(systemName: "internaldrive").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                                Text(d.name).font(Theme.body(11, 700)).foregroundStyle(Theme.muted).lineLimit(1)
+                                Text(Fmt.temp(d.tempC)).font(Theme.body(12, 800))
+                                    .foregroundStyle(hot(d.tempC, 65) ? Theme.orange : Theme.text)
+                            }
                         }
                     }
                 }
@@ -410,48 +371,5 @@ struct StorageCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storageCard")
-    }
-}
-
-private struct RateLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.icon.font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.muted)
-            configuration.title.font(Theme.body(12, 700)).monospacedDigit()
-        }
-        .frame(minWidth: 78, alignment: .trailing)
-    }
-}
-
-struct NetworkCard: View {
-    let network: Sample.Network
-    let uptime: Int
-    let hello: Hello?
-
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionLabel(text: "Network")
-                HStack(spacing: 24) {
-                    Stat(label: "Down", value: Fmt.rate(network.downBps), tint: Theme.lime, size: 30)
-                    Stat(label: "Up", value: Fmt.rate(network.upBps), size: 30)
-                }
-                Divider().overlay(Theme.stroke)
-                SectionLabel(text: "System")
-                HStack(spacing: 24) {
-                    Stat(label: "Uptime", value: Fmt.uptime(uptime), size: 22)
-                    if let host = hello?.host {
-                        Stat(label: "Cores", value: "\(host.cpuCores ?? 0) / \(host.cpuThreads ?? 0)", size: 22)
-                        Stat(label: "Agent", value: hello?.agentVersion ?? Fmt.dash, size: 22)
-                    }
-                }
-                if let caps = hello?.capabilities, !caps.lhm {
-                    Text("No CPU or drive temperatures: \(caps.lhmReason ?? "sensors unavailable").")
-                        .font(Theme.body(11, 700)).foregroundStyle(Theme.muted)
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("networkCard")
     }
 }

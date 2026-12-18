@@ -14,11 +14,12 @@ token by pairing, and the PC's owner allows it on the PC.
 
 ## The app
 
-- Up to two PCs. Two show as a split screen: side by side, or stacked when the window is tall and narrow.
-- Per PC: CPU (load, per-thread bars, temperature, clock, power), GPU (load, temperature and hot spot, VRAM, power,
-  clock, fan), memory, network, storage (space per volume, speed and temperature per drive).
-- A history graph with a filter (CPU, GPU, RAM, Temps, Network, Disk) and a range (1 min to 1 h). It's full as soon as
-  the app connects, because the agent keeps the last hour. Drag (or hover on the Mac) to read a moment.
+- Up to two PCs. Two show as a split screen: side by side in landscape and on the Mac, stacked in portrait.
+- Per PC, a collage of square tiles: CPU load and temperature, GPU load and temperature, RAM, VRAM, network and the
+  fullest drive, each with one line of detail (clock, power, hot spot). Then the history graph and the drives.
+- The history graph has a filter (CPU, GPU, RAM, Temps, Network, Disk) and a range (1 min to 1 h). The live value
+  rides at the end of each line, as in MSI Afterburner. It's full as soon as the app connects, because the agent
+  keeps the last hour. Drag (or hover on the Mac) to read a moment.
 - Reconnects by itself, shows when a PC is offline, and asks to pair again if the PC unpaired it.
 - Light on the device: values update once a second without animating, graphs draw in one Canvas, and the iPad
   disconnects in the background. With two PCs streaming it uses about 3% of one CPU core (iPad Simulator and Mac).
@@ -39,6 +40,10 @@ Run the **RigWatch** scheme on *My Mac* or an iPad simulator. It builds ad-hoc s
 your team (`DEVELOPMENT_TEAM`, `CODE_SIGN_STYLE: Automatic`) in `project.yml`.
 
 - `-demo` as a launch argument shows two made-up PCs, with no agent needed.
+- `-pairWith 100.x.y.z[,100.a.b.c]` starts pairing with those PCs on launch, e.g. on a device driven from a Mac:
+  `xcrun devicectl device process launch --device <iPad> io.github.maaziz77.rigwatch -- -pairWith 100.x.y.z`.
+- On a real iPad with a free Apple ID team: build with your team, then on the iPad trust the developer in
+  Settings → General → VPN & Device Management. Free-team apps need reinstalling every 7 days.
 - Tests: `xcodebuild -scheme RigWatch -destination "platform=iOS Simulator,name=iPad Pro 13-inch (M5)" test`.
   The real-pairing UI test runs when `TEST_RUNNER_PAIR_ADDRESS` is set to a PC's address.
 
@@ -118,6 +123,20 @@ From an administrator PowerShell, with the built folder and (optionally) the
 - `-PawnIO` installs the driver (after checking its signature) so CPU temperature and power work.
 - Run it again to update the agent; the token and name are kept. `uninstall-agent.ps1` removes it
   (`-Purge` also deletes the settings and token).
+
+## The tray (Windows)
+
+The installer also adds **RigWatch** to the notification area, started at every logon (scheduled task
+"RigWatch Tray", with admin rights so it can talk to the agent without a UAC prompt). The icon is lime while the agent
+runs, orange when it doesn't answer, and gets a white dot when a device asks to pair. Its menu:
+
+- the agent's status and who is watching right now;
+- a new device's pairing request, with **Allow** / **Deny** (it also pops up a prompt that closes when the code expires);
+- paired devices, each with **Unpair**;
+- **Copy this PC's address** (its Tailscale IP, to type into the app);
+- **Restart agent**, **Open log**, **Start with Windows** (on/off), **Quit tray**.
+
+While the tray runs, it asks about pairing instead of the agent's own Windows message box.
 
 ## Test
 

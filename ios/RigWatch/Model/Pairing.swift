@@ -7,7 +7,10 @@ import UIKit
 /// Pairing with a PC: the app shows a code, the PC asks "Allow this device?" with the same code, and on Yes the
 /// agent hands this device its own token.
 @MainActor @Observable
-final class Pairing {
+final class Pairing: Hashable {
+    nonisolated static func == (a: Pairing, b: Pairing) -> Bool { a === b }
+    nonisolated func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+
     enum Step: Equatable {
         case enterAddress
         case checking(String)
