@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# Builds
+build/
+dist/
+
+# Third-party binaries: fetched per machine, not committed
+agent/vendor/
+
+# Secrets and local test files
+token
+.probe-token*
+*.local.json
+
+# Apple / Xcode
+.DS_Store
+xcuserdata/
+DerivedData/
+*.xcuserstate
