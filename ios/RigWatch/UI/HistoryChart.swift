@@ -82,7 +82,9 @@ struct HistoryChart: View {
 
     private func draw(_ ctx: inout GraphicsContext, size: CGSize, visible: ArraySlice<HistoryPoint>, yMax: Double) {
         let labelWidth: CGFloat = unit == .rate ? 62 : 36
-        let plot = CGRect(x: labelWidth, y: 6, width: max(1, size.width - labelWidth), height: max(1, size.height - 12))
+        let tagWidth: CGFloat = unit == .rate ? 74 : 46 // room on the right for the live values riding on the lines
+        let plot = CGRect(x: labelWidth, y: 10, width: max(1, size.width - labelWidth - tagWidth),
+                          height: max(1, size.height - 20))
         // Grid and y labels
         for f in [0.0, 0.5, 1.0] {
             let y = plot.maxY - plot.height * f
@@ -104,6 +106,7 @@ struct HistoryChart: View {
 
         // Average into about one point per 2 px, so a 1 h range costs the same to draw as 1 min.
         let buckets = max(2, Int(plot.width / 2))
+        var tags: [(y: CGFloat, text: String, color: Color)] = []
         for (n, s) in series.enumerated() {
             var pts: [CGPoint] = []
             pts.reserveCapacity(buckets)
@@ -129,6 +132,25 @@ struct HistoryChart: View {
                                                      endPoint: CGPoint(x: 0, y: plot.maxY)))
             }
             ctx.stroke(line, with: .color(s.color), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            // The newest value, drawn at the end of its line (like MSI Afterburner), not the bucket average
+            if let v = visible.last(where: { $0.values[s.column] != nil })?.values[s.column] {
+                let end = pts[pts.count - 1]
+                ctx.fill(Path(ellipseIn: CGRect(x: end.x - 3.5, y: end.y - 3.5, width: 7, height: 7)), with: .color(s.color))
+                tags.append((end.y, format(Double(v)), s.color))
+            }
+        }
+        // Keep the value tags from overlapping when lines are close, and inside the plot
+        tags.sort { $0.y < $1.y }
+        for i in tags.indices {
+            if i > 0, tags[i].y - tags[i - 1].y < 16 { tags[i].y = tags[i - 1].y + 16 }
+        }
+        if let lastTag = tags.last, lastTag.y > plot.maxY {
+            let shift = lastTag.y - plot.maxY
+            for i in tags.indices { tags[i].y -= shift }
+        }
+        for tag in tags {
+            ctx.draw(Text(tag.text).font(Theme.body(12, 800)).foregroundStyle(tag.color).monospacedDigit(),
+                     at: CGPoint(x: plot.maxX + 8, y: max(plot.minY, tag.y)), anchor: .leading)
         }
 
         // Scrub line with the values at that moment
@@ -181,9 +203,7 @@ struct HistoryChart: View {
                 let values = visible.compactMap { $0.values[s.column] }
                 HStack(spacing: 6) {
                     Circle().fill(s.color).frame(width: 8, height: 8)
-                    Text(s.label).font(Theme.body(12, 700)).foregroundStyle(Theme.muted)
-                    Text(values.last.map { format(Double($0)) } ?? Fmt.dash)
-                        .font(Theme.body(12, 800)).foregroundStyle(Theme.text).monospacedDigit()
+                    Text(s.label).font(Theme.body(12, 700)).foregroundStyle(Theme.text)
                     if let peak = values.max() {
                         Text("peak \(format(Double(peak)))").font(Theme.body(11, 600)).foregroundStyle(Theme.muted)
                     }

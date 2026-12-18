@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rigwatch-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "Streams live PC metrics (CPU, GPU, temperatures, RAM, storage, network) over a websocket"
 requires-python = ">=3.10"
 license = "MIT"
@@ -17,9 +17,13 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "pyinstaller>=6"]
+tray = ["pystray>=0.19", "Pillow>=10"]
 
 [project.scripts]
 rigwatch-agent = "rigwatch_agent.__main__:main"
+
+[project.gui-scripts]
+rigwatch-tray = "rigwatch_agent.tray:main"
 
 [tool.setuptools.packages.find]
 include = ["rigwatch_agent*"]

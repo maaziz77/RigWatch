@@ -121,3 +121,23 @@ def test_history_downsamples():
     assert len(rows) == 60
     assert all(r[1] == 4.5 for r in rows)  # average of 0..9
     assert len(h.query(seconds=30, max_points=300)) == 31
+
+
+async def test_status_for_tray(agent):
+    server, url = agent
+    assert not server.pairing.tray_active
+    status = await admin(url, {"type": "status", "tray": True})
+    assert status["name"] == "test-pc" and status["pending"] is None and status["devices"] == []
+    assert status["port"] > 0 and "clients" in status and "addresses" in status
+    assert server.pairing.tray_active  # the tray now asks for pairing instead of the service popup
+    ws, code = await start_pairing(url)
+    assert (await admin(url, {"type": "status"}))["pending"]["code"] == code
+    await ws.close()
+
+
+def test_tray_icon_draws():
+    pytest.importorskip("pystray")
+    from rigwatch_agent.tray import LIME, icon_image
+
+    img = icon_image(LIME, badge=True)
+    assert img.size == (64, 64) and img.getpixel((32, 32))[:3] == (255, 255, 255)

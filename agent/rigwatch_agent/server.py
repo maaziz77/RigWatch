@@ -17,6 +17,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import time
 from http import HTTPStatus
 from urllib.parse import urlsplit
 
@@ -100,6 +101,8 @@ class MetricsServer:
         self._has_clients = asyncio.Event()
         self._latest: dict | None = None
         self._identities: dict[int, Device | None] = {}  # id(connection) -> who it authenticated as
+        self.started = time.monotonic()
+        self.port = 0
 
     # --- auth ----------------------------------------------------------------------------------------------------
 
@@ -240,7 +243,7 @@ class MetricsServer:
                 await ws.send(json.dumps({"type": "error", "error": str(e)}))
                 return
             await ws.send(json.dumps({"type": "pair_code", "code": req.code, "expires_in": req.public()["expires_in"],
-                                      "pc_name": self.collector.name, "popup": self.pairing.use_popup}))
+                                      "pc_name": self.collector.name, "popup": self.pairing.use_popup or self.pairing.tray_active}))
             closed = asyncio.create_task(ws.wait_closed())
             decision = asyncio.create_task(self.pairing.wait(req))
             await asyncio.wait({closed, decision}, return_when=asyncio.FIRST_COMPLETED)
@@ -262,7 +265,7 @@ class MetricsServer:
     # --- /v1/admin -----------------------------------------------------------------------------------------------
 
     async def handle_admin(self, ws: ServerConnection):
-        """{"type":"pending"} | {"type":"approve","code"} | {"type":"deny"} | {"type":"devices"} | {"type":"revoke","id"}"""
+        """{"type":"status","tray":true} | {"type":"pending"} | {"type":"approve","code"} | {"type":"deny"} | {"type":"devices"} | {"type":"revoke","id"}"""
         async for raw in ws:
             try:
                 msg = json.loads(raw)
@@ -271,7 +274,11 @@ class MetricsServer:
                 await ws.send(json.dumps({"type": "error", "error": "invalid JSON"}))
                 continue
             pending = self.pairing.pending
-            if kind == "pending":
+            if kind == "status":
+                if msg.get("tray"):
+                    self.pairing.tray_seen = time.monotonic()
+                reply = self._status()
+            elif kind == "pending":
                 reply = {"type": "pending", "request": pending.public() if pending else None}
             elif kind == "approve":
                 req = self.pairing.approve_code(msg.get("code", ""))
@@ -293,6 +300,25 @@ class MetricsServer:
             else:
                 reply = {"type": "error", "error": f"unknown type {kind!r}"}
             await ws.send(json.dumps(reply))
+
+    def _status(self) -> dict:
+        """For the tray app: who is watching, pairing, sensors."""
+        caps = self.collector.capabilities()
+        pending = self.pairing.pending
+        return {
+            "type": "status",
+            "name": self.collector.name,
+            "agent_version": __version__,
+            "uptime_s": round(time.monotonic() - self.started),
+            "addresses": [a for a in tailscale_addresses() if ":" not in a],
+            "port": self.port,
+            "clients": [{"device": c.device.name if c.device else "admin", "peer": c.ws.remote_address[0]}
+                        for c in self.clients],
+            "devices": self.devices.list() if self.devices else [],
+            "pending": pending.public() if pending and not pending.decision.done() else None,
+            "lhm": caps["lhm"],
+            "lhm_reason": caps["lhm_reason"],
+        }
 
     # --- sampling ------------------------------------------------------------------------------------------------
 
@@ -336,6 +362,7 @@ class MetricsServer:
         async with serve(self.handle, hosts, port, process_request=self.process_request,
                          ping_interval=20, ping_timeout=20, max_size=64 * 1024, max_queue=16) as server:
             sampler = asyncio.create_task(self.sampler())
+            self.port = server.sockets[0].getsockname()[1]
             bound = sorted({f"{s.getsockname()[0]}:{s.getsockname()[1]}" for s in server.sockets})
             log.info("RigWatch agent %s on %s", __version__, ", ".join(bound))
             if ready is not None and not ready.done():
