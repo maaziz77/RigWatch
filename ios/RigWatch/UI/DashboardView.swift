@@ -45,6 +45,11 @@ struct RootView: View {
         .onChange(of: phase, initial: true) { _, phase in
             // The Mac keeps watching while another app is in front; the iPad stops in the background.
             store.setActive(phase != .background)
+            #if os(iOS)
+            // A monitor is for glancing at: keep the iPad screen on while RigWatch is in front.
+            // iPadOS restores its normal sleep as soon as the app leaves the screen.
+            UIApplication.shared.isIdleTimerDisabled = phase == .active
+            #endif
         }
         .onAppear(perform: startAutoPairing)
     }
