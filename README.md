@@ -2,11 +2,55 @@
 
 Watch up to two PCs live from an iPad or Mac: CPU, GPU, temperatures, RAM, storage and network.
 
+![Two PCs side by side on a Mac](docs/screenshots/mac-demo.png)
+
 - **`agent/`**: a small Python service that runs on each PC and streams its metrics over a websocket.
-- **`ios/`** (coming next): the SwiftUI app for iPad and Mac. With two PCs added it shows them side by side.
+- **`ios/`**: the SwiftUI app, native on iPad and Mac. With two PCs added it shows them side by side, each with its
+  number and name. CPU and GPU readings are tinted by vendor: NVIDIA green, AMD red, Intel blue.
 
 The PCs and the iPad talk over [Tailscale](https://tailscale.com): the agent listens only on the PC's Tailscale
-address and `127.0.0.1`, never on the local network, and every request needs the PC's token.
+address and `127.0.0.1`, never on the local network, and every request needs a token. Each iPad or Mac gets its own
+token by pairing, and the PC's owner allows it on the PC.
+
+## The app
+
+- Up to two PCs. Two show as a split screen: side by side, or stacked when the window is tall and narrow.
+- Per PC: CPU (load, per-thread bars, temperature, clock, power), GPU (load, temperature and hot spot, VRAM, power,
+  clock, fan), memory, network, storage (space per volume, speed and temperature per drive).
+- A history graph with a filter (CPU, GPU, RAM, Temps, Network, Disk) and a range (1 min to 1 h). It's full as soon as
+  the app connects, because the agent keeps the last hour. Drag (or hover on the Mac) to read a moment.
+- Reconnects by itself, shows when a PC is offline, and asks to pair again if the PC unpaired it.
+- Light on the device: values update once a second without animating, graphs draw in one Canvas, and the iPad
+  disconnects in the background. With two PCs streaming it uses about 3% of one CPU core (iPad Simulator and Mac).
+
+![Split view on iPad](docs/screenshots/ipad-demo.png)
+
+### Build it
+
+Needs Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+```sh
+cd ios
+xcodegen generate
+open RigWatch.xcodeproj
+```
+
+Run the **RigWatch** scheme on *My Mac* or an iPad simulator. It builds ad-hoc signed; to install on a real iPad set
+your team (`DEVELOPMENT_TEAM`, `CODE_SIGN_STYLE: Automatic`) in `project.yml`.
+
+- `-demo` as a launch argument shows two made-up PCs, with no agent needed.
+- Tests: `xcodebuild -scheme RigWatch -destination "platform=iOS Simulator,name=iPad Pro 13-inch (M5)" test`.
+  The real-pairing UI test runs when `TEST_RUNNER_PAIR_ADDRESS` is set to a PC's address.
+
+### Pair a PC
+
+1. In the app: **Add a PC**, then type the PC's Tailscale address (`100.x.y.z`) or name.
+2. The app shows a 6-digit code, and the PC shows *"RigWatch: allow a new device?"* with the same code. Choose
+   **Yes** on the PC.
+3. Nobody at the PC? On it, as administrator: `rigwatch-agent pending`, then `rigwatch-agent approve CODE`.
+
+`rigwatch-agent devices` lists paired devices and `rigwatch-agent revoke ID` unpairs one (installed agent: add
+`--data-dir C:\ProgramData\RigWatch` and run from `C:\Program Files\RigWatch`).
 
 ## What the agent reports
 
