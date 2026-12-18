@@ -3,22 +3,31 @@
 The agent listens on port **8766** (HTTP and websocket on the same port). By default it binds only to the PC's
 Tailscale address(es) and `127.0.0.1`.
 
-Every route except `/v1/health` needs the header:
+Every route except `/v1/health` and `/v1/pair` needs the header:
 
 ```
 Authorization: Bearer <token>
 ```
 
-The token is created on the agent's first start, in `%LOCALAPPDATA%\RigWatch\token` (Windows). Print it with
-`rigwatch-agent --show-token`. A missing or wrong token gets HTTP **401** before any websocket upgrade.
+There are two kinds of token:
+
+- **Device tokens.** Each app gets its own by pairing (below). The agent stores only their SHA-256, in
+  `devices.json`. Unpairing a device (`rigwatch-agent revoke ID`) closes its open streams with close code **4001**
+  (reason `revoked`) and its token stops working.
+- **The admin token**, created on the agent's first start in the data folder (`C:\ProgramData\RigWatch\token` when
+  installed; `rigwatch-agent --show-token`). It's for tools on the PC itself, such as the `rigwatch-agent` commands.
+
+A missing or wrong token gets HTTP **401** before any websocket upgrade.
 
 ## Routes
 
 | Route | Auth | Returns |
 |---|---|---|
-| `GET /v1/health` | no | `{"ok", "name", "agent_version", "protocol", "auth": "bearer"}` |
+| `GET /v1/health` | no | `{"ok", "name", "agent_version", "protocol", "auth": "bearer", "pairing": true}` |
 | `GET /v1/snapshot` | yes | One `sample` message (below) |
-| `WS /v1/stream` | yes | `hello`, then a `sample` every interval |
+| `WS /v1/stream` | yes | `hello`, then a `sample` every interval; `history` on request |
+| `WS /v1/pair` | no | Pair a new device (below) |
+| `WS /v1/admin` | admin token, from 127.0.0.1 only | Approve pairing, list and unpair devices (used by the `rigwatch-agent` commands) |
 
 ## Units
 
@@ -43,11 +52,14 @@ should show a dash, not 0.
     "memory_total": 34195705856,
     "gpus": ["NVIDIA GeForce RTX 5060 Ti"]
   },
-  "capabilities": { "nvml": true, "lhm": false, "lhm_reason": "not running as administrator" }
+  "capabilities": { "nvml": true, "lhm": false, "lhm_reason": "not running as administrator" },
+  "history_minutes": 60,
+  "device": { "id": "a69e2580", "name": "My iPad", "created": 1797552000, "last_seen": 1797552400 }
 }
 ```
 
 - `name` is the display name (`--name`, defaults to the hostname).
+- `device` is the paired device this connection authenticated as (`null` with the admin token).
 - `capabilities.lhm` false means no CPU temperature/power and no drive temperatures; `lhm_reason` says why.
   With `lhm` true but CPU sensors still `null`, the PawnIO driver is missing (LibreHardwareMonitor needs it for CPU
   sensors).
@@ -99,12 +111,52 @@ should show a dash, not 0.
 |---|---|
 | `{"type": "set_interval", "ms": 2000}` | Send this client a sample at most every `ms`. It can't go below the agent's own interval |
 | `{"type": "ping", "ts": 123}` | Latency check; the agent answers `pong` |
+| `{"type": "history", "seconds": 3600, "max_points": 900, "id": 1}` | The agent's recent history (below) |
+
+### History
+
+The agent keeps the last `history_minutes` (from `hello`, default 60) so graphs are full as soon as the app connects.
+It samples every interval while someone is connected and every 5 s otherwise.
+
+```json
+{"type": "history", "id": 1, "seconds": 3600,
+ "fields": ["ts", "cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp", "net_up", "net_down", "disk_read", "disk_write"],
+ "rows": [[1797552497.0, 12.5, 3.0, 59.1, 22.5, 55.0, 41.0, 7141.0, 8397.0, 0.0, 2309565.0], ...]}
+```
+
+- One row per sample, oldest first, columns in `fields` order. `gpu`, `vram` and `gpu_temp` are the first GPU;
+  `disk_read`/`disk_write` add up all drives. Any value can be `null`.
+- With more rows than `max_points` (10–2000), rows are averaged into that many buckets.
+
+## Pairing
+
+The app connects to `WS /v1/pair` (no token) and sends:
+
+```json
+{"type": "pair", "device_name": "My iPad"}
+```
+
+1. The agent answers `{"type": "pair_code", "code": "482913", "expires_in": 120, "pc_name": "GAMING-PC", "popup": true}`.
+   The app shows the code.
+2. On Windows the agent asks the person at the PC, in a message box: *"My iPad" wants to monitor this PC…
+   Code: 482 913*, Yes/No (No is the default). An administrator can also answer from a command line on the PC:
+   `rigwatch-agent pending`, then `rigwatch-agent approve 482913` or `rigwatch-agent deny`.
+3. The agent then sends one of:
+   - `{"type": "paired", "token": "...", "device": {"id", "name", "created", "last_seen"}, "pc_name": "GAMING-PC"}`.
+     Keep the token (Keychain); it's sent only this once.
+   - `{"type": "pair_denied"}`
+   - `{"type": "pair_expired"}` after 2 minutes without an answer.
+   - `{"type": "error", "error": "another device is pairing right now"}`: one pairing at a time, and a few seconds
+     between attempts from one address.
+
+If the app disconnects while waiting, the request is dropped.
 
 The agent also sends websocket pings every 20 s and closes connections that stop answering.
 
 ## Behaviour
 
-- The agent samples only while at least one client is connected. All clients get the same samples.
+- All clients get the same samples. With history off (`history_minutes: 0` in `config.json`), the agent samples
+  only while someone is connected.
 - A new client gets `hello`, then the latest sample right away if there is one, then one per interval.
 - Clients should reconnect with backoff when the connection drops (PC asleep, Tailscale down) and show the PC as
   offline meanwhile.
