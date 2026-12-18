@@ -308,7 +308,6 @@ struct Tile: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .aspectRatio(1, contentMode: .fit)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous).strokeBorder(Theme.stroke))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("tile-\(label)")
     }

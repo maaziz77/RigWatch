@@ -231,7 +231,6 @@ private struct AutoPairRow: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous).strokeBorder(Theme.stroke))
         .animation(Theme.pop, value: pairing.step)
     }
 }
