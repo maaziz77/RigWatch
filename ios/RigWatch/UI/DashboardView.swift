@@ -104,6 +104,7 @@ struct WelcomeView: View {
 }
 
 /// One PC full width, or two side by side (stacked when the window is tall and narrow), each clearly labelled.
+/// With two PCs either can be shown alone, full screen, with a graph per part instead of tiles.
 struct DashboardView: View {
     let add: () -> Void
     let repair: (String) -> Void
@@ -113,15 +114,15 @@ struct DashboardView: View {
         VStack(spacing: 0) {
             topBar
             GeometryReader { geo in
-                let pcs = store.connections
+                let pcs = store.visible
                 // Wide windows (landscape, the Mac) put the PCs side by side; tall ones stack them.
                 let sideBySide = geo.size.width > geo.size.height
                 let layout = sideBySide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
                     ForEach(Array(pcs.enumerated()), id: \.element.id) { i, c in
                         if i > 0 { divider(vertical: sideBySide) }
-                        PCPanel(connection: c, number: i + 1, showNumber: pcs.count > 1,
-                                onRepair: { repair(c.pc.baseURL) })
+                        PCPanel(connection: c, number: number(of: c), showNumber: store.connections.count > 1,
+                                fullScreen: pcs.count == 1, onRepair: { repair(c.pc.baseURL) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
@@ -138,6 +139,9 @@ struct DashboardView: View {
                 Text("RIGWATCH").font(Theme.display(22)).tracking(1.5)
             }
             Spacer()
+            if store.connections.count > 1 {
+                ViewSwitcher()
+            }
             if store.canAdd {
                 Button(action: add) {
                     Label("Add PC", systemImage: "plus")
@@ -156,10 +160,46 @@ struct DashboardView: View {
         .padding(.vertical, 10)
     }
 
+    private func number(of c: PCConnection) -> Int {
+        (store.connections.firstIndex { $0.id == c.id } ?? 0) + 1
+    }
+
     private func divider(vertical: Bool) -> some View {
         Rectangle()
             .fill(Theme.stroke)
             .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+    }
+}
+
+/// "1 · THE-RIG | 2 · AMD-PC | Both": pick one PC to fill the screen, or show both.
+private struct ViewSwitcher: View {
+    @Environment(PCStore.self) private var store
+
+    enum Choice: Hashable { case both, only(UUID) }
+
+    var body: some View {
+        let options = store.connections.map { Choice.only($0.id) } + [.both]
+        let selection = Binding<Choice>(
+            get: { store.visible.count == 1 ? .only(store.visible[0].id) : .both },
+            set: { choice in
+                withAnimation(Theme.settle) {
+                    if case let .only(id) = choice {
+                        store.focus(store.connections.first { $0.id == id })
+                    } else {
+                        store.focus(nil)
+                    }
+                }
+            })
+        PillPicker(options: options, selection: selection, label: label, compact: true)
+            .accessibilityIdentifier("viewSwitcher")
+    }
+
+    private func label(_ choice: Choice) -> String {
+        guard case let .only(id) = choice, let i = store.connections.firstIndex(where: { $0.id == id }) else {
+            return "Both"
+        }
+        let name = store.connections[i].pc.name
+        return "\(i + 1) · \(name.count > 14 ? String(name.prefix(13)) + "…" : name)"
     }
 }
 

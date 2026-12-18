@@ -5,6 +5,8 @@ struct PCPanel: View {
     let connection: PCConnection
     let number: Int
     let showNumber: Bool
+    /// Alone on screen: a graph per part instead of the tile collage.
+    var fullScreen = false
     var onRepair: () -> Void = {}
     @Environment(PCStore.self) private var store
     @State private var renaming = false
@@ -40,7 +42,11 @@ struct PCPanel: View {
             ProblemView(kind: .unpaired, connection: connection, action: onRepair)
         } else if let sample = connection.sample, state == .live || state == .connecting || connection.isStale {
             ZStack(alignment: .bottom) {
-                PCMetrics(connection: connection, sample: sample)
+                if fullScreen {
+                    PCGraphs(connection: connection, sample: sample)
+                } else {
+                    PCMetrics(connection: connection, sample: sample)
+                }
                 if connection.isStale { ReconnectingPill(name: connection.pc.name) }
             }
         } else if case .offline = state {
@@ -71,12 +77,36 @@ struct PCPanel: View {
                 HardwareLine(connection: connection)
             }
             Spacer(minLength: 8)
+            if store.connections.count > 1 {
+                let alone = store.visible.count == 1
+                Button {
+                    withAnimation(Theme.settle) { store.focus(alone ? nil : connection) }
+                } label: {
+                    Image(systemName: alone ? "rectangle.split.2x1" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.surface2, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(alone ? "Show both PCs" : "Show only \(connection.pc.name)")
+                .accessibilityIdentifier("focusButton-\(number)")
+            }
             Menu {
                 Button("Rename…", systemImage: "pencil") {
                     newName = connection.pc.name
                     renaming = true
                 }
                 if store.connections.count == 2 {
+                    if store.visible.count == 1 {
+                        Button("Show both PCs", systemImage: "rectangle.split.2x1") {
+                            withAnimation(Theme.settle) { store.focus(nil) }
+                        }
+                    } else {
+                        Button("Full screen, hide the other", systemImage: "arrow.up.left.and.arrow.down.right") {
+                            withAnimation(Theme.settle) { store.focus(connection) }
+                        }
+                    }
                     Button("Swap sides", systemImage: "arrow.left.arrow.right") {
                         withAnimation(Theme.pop) { store.swapSides() }
                     }
@@ -235,7 +265,7 @@ struct PCMetrics: View {
     }
 }
 
-private func hot(_ t: Double?, _ limit: Double) -> Bool { (t ?? 0) >= limit }
+func hot(_ t: Double?, _ limit: Double) -> Bool { (t ?? 0) >= limit }
 
 /// One square in the collage: label, a big number, one line of detail, and a thin bar.
 struct Tile: View {

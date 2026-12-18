@@ -120,12 +120,14 @@ It samples every interval while someone is connected and every 5 s otherwise.
 
 ```json
 {"type": "history", "id": 1, "seconds": 3600,
- "fields": ["ts", "cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp", "net_up", "net_down", "disk_read", "disk_write"],
- "rows": [[1797552497.0, 12.5, 3.0, 59.1, 22.5, 55.0, 41.0, 7141.0, 8397.0, 0.0, 2309565.0], ...]}
+ "fields": ["ts", "cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp", "net_up", "net_down", "disk_read", "disk_write",
+            "gpu_power", "cpu_power"],
+ "rows": [[1797552497.0, 12.5, 3.0, 59.1, 22.5, 55.0, 41.0, 7141.0, 8397.0, 0.0, 2309565.0, 18.2, 31.5], ...]}
 ```
 
-- One row per sample, oldest first, columns in `fields` order. `gpu`, `vram` and `gpu_temp` are the first GPU;
-  `disk_read`/`disk_write` add up all drives. Any value can be `null`.
+- One row per sample, oldest first, columns in `fields` order. `gpu`, `vram`, `gpu_temp` and `gpu_power` are the
+  first GPU; `disk_read`/`disk_write` add up all drives. Any value can be `null`.
+- Clients should map columns by name: new fields are added at the end (`gpu_power` and `cpu_power` in 0.3.1).
 - With more rows than `max_points` (10–2000), rows are averaged into that many buckets.
 
 ## Pairing

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections import deque
 
-# One compact row per sample. Order matters: it's sent as `fields`.
-FIELDS = ("ts", "cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp", "net_up", "net_down", "disk_read", "disk_write")
+# One compact row per sample. Order matters: it's sent as `fields`. New fields go at the end.
+FIELDS = ("ts", "cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp", "net_up", "net_down", "disk_read", "disk_write",
+          "gpu_power", "cpu_power")
 
 
 def _sum(values):
@@ -31,6 +32,8 @@ def row_from_sample(s: dict) -> list:
         s["network"]["down_bps"],
         _sum(d["read_bps"] for d in drives),
         _sum(d["write_bps"] for d in drives),
+        gpu.get("power_w"),
+        s["cpu"].get("power_w"),
     ]
 
 

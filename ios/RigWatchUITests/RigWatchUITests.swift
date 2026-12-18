@@ -20,6 +20,8 @@ final class RigWatchUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        // XCUITest's own landscape screenshots come out rotated; HOLD=N keeps the screen still for `simctl io screenshot`.
+        if let hold = ProcessInfo.processInfo.environment["HOLD"].flatMap(UInt32.init) { sleep(hold) }
         if let dir = ProcessInfo.processInfo.environment["SCREENSHOT_DIR"], !dir.isEmpty {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
@@ -48,6 +50,33 @@ final class RigWatchUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         shot(app, "04-split-portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+    }
+
+    /// Hide one PC: the other fills the screen with a graph per part, then both come back.
+    func testFullScreenGraphs() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch(["-demo"])
+        XCTAssertTrue(app.staticTexts["pcName-1"].waitForExistence(timeout: 10))
+        app.buttons["focusButton-1"].tap()
+        XCTAssertTrue(app.otherElements["graph-GPU power"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["pcName-2"].exists)
+        for id in ["graph-CPU", "graph-CPU temp", "graph-GPU", "graph-GPU temp", "graph-RAM", "graph-VRAM",
+                   "storageNetworkCard", "net-Download", "net-Upload"] {
+            XCTAssertTrue(app.otherElements[id].exists, "\(id) missing")
+        }
+        sleep(3)
+        shot(app, "07-fullscreen-landscape")
+        // Switch to the other PC from the top bar
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH '2 ·'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["pcName-2"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["pcName-1"].exists)
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        shot(app, "08-fullscreen-portrait")
+        app.buttons["Both"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["pcName-1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["pcName-2"].exists)
         XCUIDevice.shared.orientation = .landscapeLeft
     }
 
