@@ -37,6 +37,10 @@ class Settings:
     # Folder that holds LibreHardwareMonitorLib.dll (Windows). Empty: look next to the agent, then RIGWATCH_LHM_DIR.
     lhm_dir: str = ""
     use_lhm: bool = True
+    # Minutes of history the agent keeps for the app's graphs (0: off, and it samples only while someone watches).
+    history_minutes: int = 60
+    # Ask the person at the PC to allow new devices (Windows popup).
+    pairing_popup: bool = True
 
     @classmethod
     def load(cls, data_dir: Path) -> "Settings":

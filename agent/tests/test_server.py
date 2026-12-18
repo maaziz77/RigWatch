@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
 from rigwatch_agent.collector import Collector  # noqa: E402
+from rigwatch_agent.devices import DeviceRegistry  # noqa: E402
 from rigwatch_agent.server import MetricsServer  # noqa: E402
 from ws_probe import problems  # noqa: E402
 
@@ -25,8 +26,9 @@ def collector():
 
 
 @pytest.fixture
-async def agent(collector):
-    server = MetricsServer(collector, TOKEN, interval_ms=250)
+async def agent(collector, tmp_path):
+    server = MetricsServer(collector, TOKEN, interval_ms=250, devices=DeviceRegistry(tmp_path), history_minutes=1,
+                           popup=False)
     ready = asyncio.get_running_loop().create_future()
     task = asyncio.create_task(server.run(["127.0.0.1"], 0, ready))
     sockets = await ready
