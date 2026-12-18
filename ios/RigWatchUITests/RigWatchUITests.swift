@@ -36,7 +36,7 @@ final class RigWatchUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["pcName-2"].label, "Workstation")
         sleep(3)
         shot(app, "01-split-landscape")
-        XCTAssertTrue(app.otherElements["tile-CPU temp"].firstMatch.exists || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CPU TEMP'")).firstMatch.exists)
+        XCTAssertTrue(app.otherElements["tile-CPU"].firstMatch.exists || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CPU'")).firstMatch.exists)
         for metric in ["GPU", "Temps", "Network"] {
             app.buttons[metric].firstMatch.tap()
             sleep(1)

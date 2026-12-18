@@ -15,8 +15,8 @@ token by pairing, and the PC's owner allows it on the PC.
 ## The app
 
 - Up to two PCs. Two show as a split screen: side by side in landscape and on the Mac, stacked in portrait.
-- Per PC, a collage of square tiles: CPU load and temperature, GPU load and temperature, RAM, VRAM, network and the
-  fullest drive, each with one line of detail (clock, power, hot spot). Then the history graph and the drives.
+- Per PC, a collage of square tiles: CPU and GPU (load, with their own temperature, clock and power or hot spot),
+  RAM, VRAM, network and the fullest drive. Then the history graph and the drives.
 - The history graph has a filter (CPU, GPU, RAM, Temps, Network, Disk) and a range (1 min to 1 h). The live value
   rides at the end of each line, as in MSI Afterburner. It's full as soon as the app connects, because the agent
   keeps the last hour. Drag (or hover on the Mac) to read a moment.

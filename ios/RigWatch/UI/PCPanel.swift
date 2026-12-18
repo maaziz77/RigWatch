@@ -180,9 +180,9 @@ struct PCMetrics: View {
     @State private var range: HistoryRange = .m5
     @State private var width: CGFloat = 0
 
-    /// 8 tiles: 8, 4 or 2 per row, so rows always come out even.
+    /// 6 tiles: 6, 3 or 2 per row, so rows always come out even.
     private var columns: [GridItem] {
-        let count = width >= 8 * 100 + 7 * 12 ? 8 : width >= 4 * 100 + 3 * 12 ? 4 : 2
+        let count = width >= 6 * 130 + 5 * 12 ? 6 : width >= 3 * 120 + 2 * 12 ? 3 : 2
         return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
     }
 
@@ -207,17 +207,17 @@ struct PCMetrics: View {
         let gpu = sample.gpus.first, gpuTint = connection.primaryGPUVendor.tint
         let noSensors = connection.hello.map { !$0.capabilities.lhm } ?? false
         let mem = sample.memory
-        Tile(label: "CPU load", value: Fmt.percent(cpu.usage), detail: Fmt.mhz(cpu.freqMhz), tint: cpuTint,
-             fraction: cpu.usage.map { $0 / 100 })
-        Tile(label: "CPU temp", value: Fmt.temp(cpu.tempC),
-             detail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW),
-             tint: hot(cpu.tempC, 90) ? Theme.orange : cpuTint, fraction: cpu.tempC.map { $0 / 100 })
+        Tile(label: "CPU", value: Fmt.percent(cpu.usage), detail: Fmt.mhz(cpu.freqMhz), tint: cpuTint,
+             fraction: cpu.usage.map { $0 / 100 },
+             second: Fmt.temp(cpu.tempC),
+             secondDetail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW),
+             secondTint: hot(cpu.tempC, 90) ? Theme.orange : cpuTint)
         if let gpu {
-            Tile(label: "GPU load", value: Fmt.percent(gpu.usage), detail: Fmt.watts(gpu.powerW), tint: gpuTint,
-                 fraction: gpu.usage.map { $0 / 100 })
-            Tile(label: "GPU temp", value: Fmt.temp(gpu.tempC),
-                 detail: gpu.hotspotC.map { "hot spot \(Fmt.temp($0))" } ?? Fmt.mhz(gpu.clockMhz),
-                 tint: hot(gpu.tempC, 85) ? Theme.orange : gpuTint, fraction: gpu.tempC.map { $0 / 100 })
+            Tile(label: "GPU", value: Fmt.percent(gpu.usage), detail: Fmt.mhz(gpu.clockMhz), tint: gpuTint,
+                 fraction: gpu.usage.map { $0 / 100 },
+                 second: Fmt.temp(gpu.tempC),
+                 secondDetail: gpu.hotspotC.map { "hot spot \(Fmt.temp($0))" } ?? Fmt.watts(gpu.powerW),
+                 secondTint: hot(gpu.tempC, 85) ? Theme.orange : gpuTint)
         }
         Tile(label: "RAM", value: Fmt.percent(mem.percent),
              detail: "\(Fmt.bytes(mem.used)) of \(Fmt.bytes(mem.total))", tint: Theme.lime, fraction: mem.percent / 100)
@@ -245,18 +245,31 @@ struct Tile: View {
     let tint: Color
     let fraction: Double?
     var valueSize: CGFloat = 46
+    /// CPU and GPU tiles also show their temperature, under the load.
+    var second: String? = nil
+    var secondDetail: String = ""
+    var secondTint: Color = Theme.text
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label.uppercased()).font(Theme.body(10, 800)).tracking(1).foregroundStyle(Theme.muted)
             Spacer(minLength: 4)
             Text(value)
-                .font(Theme.display(valueSize))
+                .font(Theme.display(second == nil ? valueSize : valueSize - 6))
                 .foregroundStyle(tint)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text(detail).font(Theme.body(11, 700)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
+            if let second {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(second).font(Theme.display(28)).foregroundStyle(secondTint).monospacedDigit()
+                    Text(secondDetail).font(Theme.body(11, 700)).foregroundStyle(Theme.muted)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.top, 4)
+            }
             Spacer(minLength: 6)
             Bar(fraction: fraction, tint: tint, height: 5, warnAt: 2)
                 .opacity(fraction == nil ? 0 : 1)
@@ -292,11 +305,12 @@ struct HistoryCard: View {
                             Spacer()
                             rangePicker
                         }
-                        ScrollView(.horizontal) { metricPicker }.scrollIndicators(.hidden)
+                        metricPicker
                     }
                 }
+                .padding(.bottom, 6)
                 HistoryChart(points: connection.history.points, series: series, unit: metric.unit, range: range)
-                    .frame(height: 190)
+                    .frame(height: 165)
                     .id(metric) // fresh scrub state per metric
             }
         }
