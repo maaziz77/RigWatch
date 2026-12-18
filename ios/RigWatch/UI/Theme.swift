@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Colours, fonts and shapes from the AIOMonitor design (mobile-design/README.md), plus soft vendor tints.
 enum Theme {
-    static let bg = Color(hex: 0x0B0B0C)
+    static let bg = Color.black
     static let surface = Color(hex: 0x161618)
     static let surface2 = Color(hex: 0x232326)
     static let surface3 = Color(hex: 0x2E2E33)
@@ -120,7 +120,6 @@ struct Card<Content: View>: View {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.stroke))
     }
 }
 

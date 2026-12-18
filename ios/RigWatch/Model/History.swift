@@ -17,7 +17,7 @@ enum HistoryMetric: String, CaseIterable, Identifiable {
         }
     }
 
-    enum Unit { case percent, celsius, rate }
+    enum Unit { case percent, celsius, rate, watts }
 
     var unit: Unit {
         switch self {
@@ -52,7 +52,7 @@ struct HistoryPoint {
 @MainActor @Observable
 final class HistoryStore {
     static let columns = ["cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp", "net_up", "net_down", "disk_read",
-                          "disk_write"]
+                          "disk_write", "gpu_power", "cpu_power"]
     static let capacity = 3600
     private static let index = Dictionary(uniqueKeysWithValues: columns.enumerated().map { ($1, $0) })
 
@@ -92,6 +92,7 @@ final class HistoryStore {
             s.cpu.tempC.map(Float.init), gpu?.tempC.map(Float.init),
             s.network.upBps.map(Float.init), s.network.downBps.map(Float.init),
             reads.isEmpty ? nil : Float(reads.reduce(0, +)), writes.isEmpty ? nil : Float(writes.reduce(0, +)),
+            gpu?.powerW.map(Float.init), s.cpu.powerW.map(Float.init),
         ]
         points.append(HistoryPoint(ts: s.ts, values: values))
         if points.count > Self.capacity + 120 { // trim in batches, not on every sample

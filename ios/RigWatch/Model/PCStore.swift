@@ -6,12 +6,30 @@ import Observation
 final class PCStore {
     static let maxPCs = 2
     private static let defaultsKey = "savedPCs"
+    private static let focusKey = "focusedPC"
 
     private(set) var connections: [PCConnection] = []
+    /// With two PCs, the one shown full screen while the other is hidden. Nil shows both.
+    private(set) var focusedID: UUID?
     @ObservationIgnored private var active = false
     @ObservationIgnored private let persist: Bool
 
     var canAdd: Bool { connections.count < Self.maxPCs }
+
+    /// The PCs on screen: both, or only the focused one.
+    var visible: [PCConnection] {
+        guard let focusedID, connections.count > 1, let c = connections.first(where: { $0.id == focusedID }) else {
+            return connections
+        }
+        return [c]
+    }
+
+    /// Shows only this PC, full screen. The hidden one stays connected, so switching back is instant.
+    func focus(_ c: PCConnection?) {
+        focusedID = c?.id
+        guard persist else { return }
+        UserDefaults.standard.set(focusedID?.uuidString, forKey: Self.focusKey)
+    }
 
     init(demo: Bool = false) {
         persist = !demo
@@ -28,6 +46,7 @@ final class PCStore {
         connections = saved.prefix(Self.maxPCs).compactMap { pc in
             Keychain.get(pc.id.uuidString).map { PCConnection(pc: pc, token: $0) }
         }
+        focusedID = UserDefaults.standard.string(forKey: Self.focusKey).flatMap(UUID.init(uuidString:))
     }
 
     static func resetSaved() {
@@ -36,6 +55,7 @@ final class PCStore {
             pcs.forEach { Keychain.delete($0.id.uuidString) }
         }
         UserDefaults.standard.removeObject(forKey: defaultsKey)
+        UserDefaults.standard.removeObject(forKey: focusKey)
     }
 
     func connection(host: String, port: Int) -> PCConnection? {
@@ -66,6 +86,7 @@ final class PCStore {
         c.stop()
         Keychain.delete(c.pc.id.uuidString)
         connections.removeAll { $0.id == c.id }
+        if focusedID == c.id { focus(nil) }
         save()
     }
 

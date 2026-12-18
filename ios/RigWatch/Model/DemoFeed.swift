@@ -32,7 +32,8 @@ final class DemoFeed: Sendable {
         deliver(json(hello()))
         let now = Date.now.timeIntervalSince1970
         deliver(json(["type": "history", "id": 1, "fields": ["ts", "cpu", "gpu", "ram", "vram", "cpu_temp", "gpu_temp",
-                                                             "net_up", "net_down", "disk_read", "disk_write"],
+                                                             "net_up", "net_down", "disk_read", "disk_write",
+                                                             "gpu_power", "cpu_power"],
                       "rows": (0..<720).map { i in row(t: now - Double(720 - i) * 5) }]))
         var seq = 0
         while !Task.isCancelled {
@@ -53,7 +54,8 @@ final class DemoFeed: Sendable {
     private func row(t: Double) -> [Any] {
         let l = level(t)
         return [t, l * 100, l * 92, 45 + 20 * wave(t, 300), 30 + 40 * l, 42 + 38 * l, 38 + 34 * l,
-                2e5 + 4e6 * wave(t, 23), 1e6 + 3.5e7 * wave(t, 41, 2), 1e6 * wave(t, 13), 4e6 * wave(t, 17, 1)]
+                2e5 + 4e6 * wave(t, 23), 1e6 + 3.5e7 * wave(t, 41, 2), 1e6 * wave(t, 13), 4e6 * wave(t, 17, 1),
+                20 + 190 * l, 25 + 90 * l]
     }
 
     private func hello() -> [String: Any] {
