@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 CODE_TTL_S = 120
 COOLDOWN_S = 5
+TRAY_TIMEOUT_S = 6
 
 
 def clean_name(name) -> str:
@@ -50,6 +51,12 @@ class PairingManager:
         self.use_popup = use_popup and popup.available()
         self.pending: PairRequest | None = None
         self._last_end: dict[str, float] = {}
+        self.tray_seen = 0.0  # when the tray app last asked for status (monotonic)
+
+    @property
+    def tray_active(self) -> bool:
+        """The tray app asks for status every few seconds. While it does, it shows pairing requests itself."""
+        return time.monotonic() - self.tray_seen < TRAY_TIMEOUT_S
 
     def start(self, device_name: str, peer: str) -> PairRequest:
         """One request at a time, so the PC never stacks popups; a short cooldown per address."""
@@ -60,7 +67,7 @@ class PairingManager:
         req = PairRequest(code=f"{secrets.randbelow(10**6):06d}", device_name=clean_name(device_name), peer=peer)
         self.pending = req
         log.info("Pairing request from %s (%s)", req.device_name, peer)
-        if self.use_popup:
+        if self.use_popup and not self.tray_active:
             asyncio.get_running_loop().create_task(self._ask(req))
         return req
 

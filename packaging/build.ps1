@@ -9,6 +9,12 @@ Set-Location $root
     --distpath build\dist --workpath build\work --specpath build packaging\rigwatch_agent_entry.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
 
+# The tray app: no console window.
+& .venv\Scripts\pyinstaller.exe --noconfirm --clean --log-level WARN --name rigwatch-tray --windowed `
+    --paths agent --collect-submodules rigwatch_agent --hidden-import pystray._win32 `
+    --distpath build\dist --workpath build\work --specpath build packaging\rigwatch_tray_entry.py
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed (tray)" }
+
 $lhm = Join-Path $root "agent\vendor\LibreHardwareMonitor"
 if (Test-Path (Join-Path $lhm "LibreHardwareMonitorLib.dll")) {
     $dest = "build\dist\rigwatch-agent\vendor"

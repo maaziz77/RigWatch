@@ -8,6 +8,8 @@
     - Registers the scheduled task "RigWatch Agent": runs as SYSTEM at startup, restarts if it stops.
     - Adds a firewall rule for the agent's port, limited to Tailscale addresses (100.64.0.0/10).
     - With -PawnIO, also installs the PawnIO driver that LibreHardwareMonitor needs for CPU sensors.
+    - Installs the tray app (build\dist\rigwatch-tray) and the scheduled task "RigWatch Tray", which starts it at
+      every logon with admin rights, so it can talk to the agent without a UAC prompt.
     Run it again to update: it stops the agent, replaces the files and starts it again. The token is kept.
 
 .EXAMPLE
@@ -17,7 +19,8 @@ param(
     [string]$Source = (Join-Path (Split-Path -Parent $PSScriptRoot) "build\dist\rigwatch-agent"),
     [string]$Name = "",
     [int]$Port = 8766,
-    [string]$PawnIO = ""
+    [string]$PawnIO = "",
+    [string]$TraySource = (Join-Path (Split-Path -Parent $PSScriptRoot) "build\dist\rigwatch-tray")
 )
 $ErrorActionPreference = "Stop"
 
@@ -28,6 +31,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 if (-not (Test-Path (Join-Path $Source "rigwatch-agent.exe"))) { throw "No rigwatch-agent.exe in $Source" }
 
 $TaskName = "RigWatch Agent"
+$TrayTask = "RigWatch Tray"
 $InstallDir = Join-Path $env:ProgramFiles "RigWatch"
 $DataDir = Join-Path $env:ProgramData "RigWatch"
 $Exe = Join-Path $InstallDir "rigwatch-agent.exe"
@@ -52,12 +56,21 @@ if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 }
 Get-Process rigwatch-agent -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe } | Stop-Process -Force
+if (Get-ScheduledTask -TaskName $TrayTask -ErrorAction SilentlyContinue) {
+    Stop-ScheduledTask -TaskName $TrayTask -ErrorAction SilentlyContinue
+}
+Get-Process rigwatch-tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$InstallDir\*" } | Stop-Process -Force
 Start-Sleep -Seconds 1
 
 # 3. Program files
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
-robocopy $Source $InstallDir /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+robocopy $Source $InstallDir /MIR /XD tray /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copying the agent failed (robocopy $LASTEXITCODE)" }
+$TrayExe = Join-Path $InstallDir "tray\rigwatch-tray.exe"
+if (Test-Path (Join-Path $TraySource "rigwatch-tray.exe")) {
+    robocopy $TraySource (Join-Path $InstallDir "tray") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Copying the tray failed (robocopy $LASTEXITCODE)" }
+}
 
 # 4. Data folder: SYSTEM and Administrators only (it holds the token)
 New-Item -ItemType Directory -Force $DataDir | Out-Null
@@ -88,6 +101,17 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Pr
     -Settings $settings -Description "Streams live PC metrics to the RigWatch app" -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
 
+# 6b. Tray: at every logon, for whoever signs in, with admin rights (no UAC prompt for a scheduled task)
+if (Test-Path $TrayExe) {
+    $trayAction = New-ScheduledTaskAction -Execute $TrayExe -Argument "--data-dir `"$DataDir`""
+    $trayTrigger = New-ScheduledTaskTrigger -AtLogOn
+    $trayPrincipal = New-ScheduledTaskPrincipal -GroupId "S-1-5-32-545" -RunLevel Highest
+    $traySettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName $TrayTask -Action $trayAction -Trigger $trayTrigger -Principal $trayPrincipal `
+        -Settings $traySettings -Description "RigWatch in the notification area" -Force | Out-Null
+}
+
 # 7. Wait until it answers
 $ok = $false
 for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
@@ -97,3 +121,7 @@ for ($i = 0; $i -lt 30 -and -not $ok; $i++) {
 if (-not $ok) { throw "The agent did not answer on port $Port. See $DataDir\agent.log" }
 Write-Output "RigWatch agent $($h.agent_version) is running as '$($h.name)' on port $Port."
 Write-Output "Token: $DataDir\token (readable by administrators)."
+if (Test-Path $TrayExe) {
+    Start-ScheduledTask -TaskName $TrayTask  # in the signed-in user's session
+    Write-Output "Tray app started; it starts at every logon."
+}
