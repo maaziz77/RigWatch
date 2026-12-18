@@ -69,8 +69,10 @@ struct PCGraphs: View {
         let mem = sample.memory
         var result: [[Graph]] = [[
             Graph(id: "CPU", detail: Fmt.mhz(cpu.freqMhz), tint: cpuTint, column: "cpu", unit: .percent),
-            Graph(id: "CPU temp", detail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW),
+            Graph(id: "CPU temp", detail: cpu.tempC == nil && noSensors ? "needs admin" : "package",
                   tint: hot(cpu.tempC, 90) ? Theme.orange : cpuTint, column: "cpu_temp", unit: .celsius),
+            Graph(id: "CPU power", detail: cpu.powerW == nil && noSensors ? "needs admin" : "package",
+                  tint: cpuTint, column: "cpu_power", unit: .watts),
         ]]
         if let gpu {
             result.append([

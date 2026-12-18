@@ -61,7 +61,7 @@ final class RigWatchUITests: XCTestCase {
         app.buttons["focusButton-1"].tap()
         XCTAssertTrue(app.otherElements["graph-GPU power"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["pcName-2"].exists)
-        for id in ["graph-CPU", "graph-CPU temp", "graph-GPU", "graph-GPU temp", "graph-RAM", "graph-VRAM",
+        for id in ["graph-CPU", "graph-CPU temp", "graph-CPU power", "graph-GPU", "graph-GPU temp", "graph-RAM", "graph-VRAM",
                    "storageNetworkCard", "net-Download", "net-Upload"] {
             XCTAssertTrue(app.otherElements[id].exists, "\(id) missing")
         }
