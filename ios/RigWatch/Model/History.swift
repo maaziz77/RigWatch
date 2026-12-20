@@ -85,10 +85,12 @@ final class HistoryStore {
         let gpu = s.gpus.first
         var vram: Float?
         if let used = gpu?.memUsed, let total = gpu?.memTotal, total > 0 { vram = Float(Double(used) / Double(total) * 100) }
+        // From the bytes, not the agent's rounded percentage, so the graph reads the same GB as the tile
+        let ram = s.memory.total > 0 ? Float(Double(s.memory.used) / Double(s.memory.total) * 100) : nil
         let reads = s.storage.drives.compactMap(\.readBps)
         let writes = s.storage.drives.compactMap(\.writeBps)
         let values: [Float?] = [
-            s.cpu.usage.map(Float.init), gpu?.usage.map(Float.init), Float(s.memory.percent), vram,
+            s.cpu.usage.map(Float.init), gpu?.usage.map(Float.init), ram, vram,
             s.cpu.tempC.map(Float.init), gpu?.tempC.map(Float.init),
             s.network.upBps.map(Float.init), s.network.downBps.map(Float.init),
             reads.isEmpty ? nil : Float(reads.reduce(0, +)), writes.isEmpty ? nil : Float(writes.reduce(0, +)),

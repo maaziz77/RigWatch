@@ -90,6 +90,8 @@ struct ProtocolTests {
     @Test func heat() {
         #expect(Heat.load(nil) == 0 && Heat.load(30) == 0 && Heat.load(100) == 1)
         #expect(Heat.cpuTemp(70) == 0.5)
+        // Smooth: no single percent moves the colour by more than a few points
+        for p in 0..<100 { #expect((0...0.03).contains(Heat.load(Double(p + 1)) - Heat.load(Double(p)))) }
         #expect(Heat.gpuTemp(90) == 1)
     }
 
@@ -121,6 +123,7 @@ struct ProtocolTests {
         #expect(Fmt.percent(nil) == "–")
         #expect(Fmt.temp(49.6) == "50°")
         #expect(Fmt.bytes(Int64(34_247_860_224)) == "32 GB")
+        #expect(Fmt.gb(24.5 * 1_073_741_824) == "24.5" && Fmt.gb(nil) == Fmt.dash)
         #expect(Fmt.mhz(4041) == "4.04 GHz")
         #expect(Fmt.uptime(57_982) == "16h 6m")
     }

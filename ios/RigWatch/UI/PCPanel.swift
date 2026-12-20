@@ -256,8 +256,8 @@ struct PCMetrics: View {
         Tile(label: "CPU temp", value: Fmt.temp(cpu.tempC),
              detail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW), tint: cpuTint,
              fraction: cpu.tempC.map { $0 / 100 }, heat: Heat.cpuTemp(cpu.tempC))
-        Tile(label: "RAM", value: Fmt.percent(mem.percent),
-             detail: "\(Fmt.bytes(mem.used)) of \(Fmt.bytes(mem.total))", tint: Theme.lime,
+        Tile(label: "RAM", value: Fmt.gb(Double(mem.used)),
+             detail: "of \(Fmt.bytes(mem.total))", tint: Theme.lime,
              fraction: mem.percent / 100, heat: Heat.load(mem.percent))
         if let gpu {
             Tile(label: "GPU", value: Fmt.percent(gpu.usage), detail: Fmt.mhz(gpu.clockMhz), tint: gpuTint,
@@ -267,7 +267,7 @@ struct PCMetrics: View {
                  fraction: gpu.tempC.map { $0 / 100 }, heat: Heat.gpuTemp(gpu.tempC))
             if let used = gpu.memUsed, let total = gpu.memTotal, total > 0 {
                 let percent = Double(used) / Double(total) * 100
-                Tile(label: "VRAM", value: Fmt.percent(percent), detail: "\(Fmt.bytes(used)) of \(Fmt.bytes(total))",
+                Tile(label: "VRAM", value: Fmt.gb(Double(used)), detail: "of \(Fmt.bytes(total))",
                      tint: gpuTint, fraction: percent / 100, heat: Heat.load(percent))
             }
         }
@@ -296,9 +296,10 @@ struct Tile: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .aspectRatio(1, contentMode: .fit)
-        .background(Theme.surface.mix(with: Theme.red, by: heat * 0.28),
-                    in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .background(GlideColor(color: Theme.surface.mix(with: Theme.red, by: heat * 0.28),
+                               cornerRadius: Theme.tileRadius))
+        .accessibilityElement()
+        .accessibilityLabel("\(label), \(value), \(detail)")
         .accessibilityIdentifier("tile-\(label)")
     }
 }
@@ -350,11 +351,13 @@ struct HistoryCard: View {
     private var series: [HistoryChart.Series] {
         let cpu = connection.cpuVendor.tint, gpu = connection.primaryGPUVendor.tint
         let c = HistoryStore.column
+        let vram = connection.sample?.gpus.first?.memTotal.map(Double.init)
+        let ram = (connection.sample?.memory.total).map(Double.init)
         switch metric {
         case .cpu: return [.init(label: "CPU", column: c("cpu"), color: cpu)]
         case .gpu: return [.init(label: "GPU", column: c("gpu"), color: gpu),
-                           .init(label: "VRAM", column: c("vram"), color: gpu.opacity(0.45))]
-        case .ram: return [.init(label: "RAM", column: c("ram"), color: Theme.lime)]
+                           .init(label: "VRAM", column: c("vram"), color: gpu.opacity(0.45), capacity: vram)]
+        case .ram: return [.init(label: "RAM", column: c("ram"), color: Theme.lime, capacity: ram)]
         case .temps: return [.init(label: "CPU", column: c("cpu_temp"), color: cpu),
                              .init(label: "GPU", column: c("gpu_temp"), color: gpu)]
         case .network: return [.init(label: "Down", column: c("net_down"), color: Theme.lime),

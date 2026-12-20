@@ -16,7 +16,7 @@ token by pairing, and the PC's owner allows it on the PC.
 
 - Up to two PCs. Two show as a split screen: side by side in landscape and on the Mac, stacked in portrait.
 - Per PC, six square tiles with the value inside a ring: CPU, CPU temp, RAM, GPU, GPU temp and VRAM. Each tile shifts
-  towards red as its value gets high. Then the history graph and the drives.
+  smoothly towards red as its value gets high. RAM and VRAM read in GB. Then the history graph and the drives.
 - Either PC can fill the screen on its own, with a live graph per part.
 - The history graph has a filter (CPU, GPU, RAM, Temps, Network, Disk) and a range (1 min to 1 h). The live value
   rides at the end of each line, as in MSI Afterburner. It's full as soon as the app connects, because the agent

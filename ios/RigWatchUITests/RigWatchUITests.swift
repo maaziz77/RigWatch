@@ -41,6 +41,10 @@ final class RigWatchUITests: XCTestCase {
         for tile in ["CPU", "CPU temp", "GPU", "GPU temp", "RAM", "VRAM"] {
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "tile-\(tile)").count, 2, tile)
         }
+        for tile in ["RAM", "VRAM"] { // GB with one decimal, not a percentage
+            let label = app.descendants(matching: .any)["tile-\(tile)"].firstMatch.label
+            XCTAssertNotNil(label.range(of: #"^V?RAM, \d+\.\d, of \d+ GB$"#, options: .regularExpression), label)
+        }
         for gone in ["Network", "Storage"] {
             XCTAssertFalse(app.descendants(matching: .any)["tile-\(gone)"].exists, gone)
         }
