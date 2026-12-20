@@ -60,6 +60,8 @@ struct PCGraphs: View {
         let column: String
         let unit: HistoryMetric.Unit
         var ceiling: Double?
+        /// Bytes behind 100 %, for memory: its graph then reads in GB.
+        var capacity: Double?
     }
 
     private var rows: [[Graph]] {
@@ -83,11 +85,11 @@ struct PCGraphs: View {
                       tint: gpuTint, column: "gpu_power", unit: .watts, ceiling: gpu.powerLimitW),
             ])
         }
-        var memory = [Graph(id: "RAM", detail: "\(Fmt.bytes(mem.used)) of \(Fmt.bytes(mem.total))", tint: Theme.lime,
-                            column: "ram", unit: .percent)]
-        if let used = gpu?.memUsed, let total = gpu?.memTotal, total > 0 {
-            memory.append(Graph(id: "VRAM", detail: "\(Fmt.bytes(used)) of \(Fmt.bytes(total))", tint: gpuTint,
-                                column: "vram", unit: .percent))
+        var memory = [Graph(id: "RAM", detail: "of \(Fmt.bytes(mem.total))", tint: Theme.lime,
+                            column: "ram", unit: .percent, capacity: Double(mem.total))]
+        if gpu?.memUsed != nil, let total = gpu?.memTotal, total > 0 {
+            memory.append(Graph(id: "VRAM", detail: "of \(Fmt.bytes(total))", tint: gpuTint,
+                                column: "vram", unit: .percent, capacity: Double(total)))
         }
         result.append(memory)
         return result
@@ -110,7 +112,8 @@ private struct GraphCard: View {
                     Text(graph.detail).font(Theme.body(11, 700)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 HistoryChart(points: points,
-                             series: [.init(label: graph.id, column: HistoryStore.column(graph.column), color: graph.tint)],
+                             series: [.init(label: graph.id, column: HistoryStore.column(graph.column), color: graph.tint,
+                                      capacity: graph.capacity)],
                              unit: graph.unit, range: range, style: .tile.ceiling(graph.ceiling))
                     .frame(height: chartHeight)
             }

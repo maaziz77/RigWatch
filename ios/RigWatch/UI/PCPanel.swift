@@ -40,14 +40,22 @@ struct PCPanel: View {
         let state = connection.state
         if state == .unauthorized {
             ProblemView(kind: .unpaired, connection: connection, action: onRepair)
-        } else if let sample = connection.sample, state == .live || state == .connecting || connection.isStale {
+        } else if let sample = connection.sample, state == .live || state == .stalled || state == .connecting || connection.isStale {
             ZStack(alignment: .bottom) {
-                if fullScreen {
-                    PCGraphs(connection: connection, sample: sample)
-                } else {
-                    PCMetrics(connection: connection, sample: sample)
+                Group {
+                    if fullScreen {
+                        PCGraphs(connection: connection, sample: sample)
+                    } else {
+                        PCMetrics(connection: connection, sample: sample)
+                    }
                 }
-                if connection.isStale { ReconnectingPill(name: connection.pc.name) }
+                .opacity(state == .live ? 1 : 0.4) // old numbers never look like live ones
+                if state == .stalled {
+                    NoticePill(text: "\(connection.pc.name) is on, but its stats stopped \(Fmt.duration(connection.quietFor)) ago",
+                               spinning: false)
+                } else if connection.isStale {
+                    NoticePill(text: "Reconnecting to \(connection.pc.name)…", spinning: true)
+                }
             }
         } else if case .offline = state {
             ProblemView(kind: .offline, connection: connection)
@@ -134,6 +142,7 @@ private struct StatusDot: View {
     var body: some View {
         let (color, text): (Color, String) = switch connection.state {
         case .live: (Theme.lime, "Live")
+        case .stalled: (Theme.orange, "Paused \(Fmt.duration(connection.quietFor))")
         case .connecting: (Theme.muted, "Connecting")
         case .offline: (Theme.orange, connection.isStale ? "Reconnecting" : "Offline")
         case .unauthorized: (Theme.orange, "Not paired")
@@ -184,12 +193,17 @@ private struct HardwareLine: View {
     }
 }
 
-private struct ReconnectingPill: View {
-    let name: String
+private struct NoticePill: View {
+    let text: String
+    let spinning: Bool
     var body: some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small).tint(Theme.bg)
-            Text("Reconnecting to \(name)…").font(Theme.body(14, 800))
+            if spinning {
+                ProgressView().controlSize(.small).tint(Theme.bg)
+            } else {
+                Image(systemName: "pause.fill").font(.system(size: 13, weight: .bold))
+            }
+            Text(text).font(Theme.body(14, 800)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .foregroundStyle(Theme.bg)
         .padding(.horizontal, 18)
@@ -202,7 +216,7 @@ private struct ReconnectingPill: View {
 
 // MARK: - Metrics
 
-/// A collage of square tiles, one number each, then the history graph and the drives.
+/// A collage of square tiles, one ring each, then the history graph and the drives.
 struct PCMetrics: View {
     let connection: PCConnection
     let sample: Sample
@@ -238,77 +252,54 @@ struct PCMetrics: View {
         let noSensors = connection.hello.map { !$0.capabilities.lhm } ?? false
         let mem = sample.memory
         Tile(label: "CPU", value: Fmt.percent(cpu.usage), detail: Fmt.mhz(cpu.freqMhz), tint: cpuTint,
-             fraction: cpu.usage.map { $0 / 100 },
-             second: Fmt.temp(cpu.tempC),
-             secondDetail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW),
-             secondTint: hot(cpu.tempC, 90) ? Theme.orange : cpuTint)
+             fraction: cpu.usage.map { $0 / 100 }, heat: Heat.load(cpu.usage))
+        Tile(label: "CPU temp", value: Fmt.temp(cpu.tempC),
+             detail: cpu.tempC == nil && noSensors ? "needs admin" : Fmt.watts(cpu.powerW), tint: cpuTint,
+             fraction: cpu.tempC.map { $0 / 100 }, heat: Heat.cpuTemp(cpu.tempC))
+        Tile(label: "RAM", value: Fmt.gb(Double(mem.used)),
+             detail: "of \(Fmt.bytes(mem.total))", tint: Theme.lime,
+             fraction: mem.percent / 100, heat: Heat.load(mem.percent))
         if let gpu {
             Tile(label: "GPU", value: Fmt.percent(gpu.usage), detail: Fmt.mhz(gpu.clockMhz), tint: gpuTint,
-                 fraction: gpu.usage.map { $0 / 100 },
-                 second: Fmt.temp(gpu.tempC),
-                 secondDetail: gpu.hotspotC.map { "hot spot \(Fmt.temp($0))" } ?? Fmt.watts(gpu.powerW),
-                 secondTint: hot(gpu.tempC, 85) ? Theme.orange : gpuTint)
-        }
-        Tile(label: "RAM", value: Fmt.percent(mem.percent),
-             detail: "\(Fmt.bytes(mem.used)) of \(Fmt.bytes(mem.total))", tint: Theme.lime, fraction: mem.percent / 100)
-        if let gpu, let used = gpu.memUsed, let total = gpu.memTotal, total > 0 {
-            Tile(label: "VRAM", value: Fmt.bytes(used), detail: "of \(Fmt.bytes(total))", tint: gpuTint,
-                 fraction: Double(used) / Double(total))
-        }
-        Tile(label: "Network", value: Fmt.rate(sample.network.downBps), detail: "up \(Fmt.rate(sample.network.upBps))",
-             tint: Theme.lime, fraction: nil, valueSize: 30)
-        if let fullest = sample.storage.volumes.max(by: { $0.percent < $1.percent }) {
-            Tile(label: "Storage", value: Fmt.percent(fullest.percent),
-                 detail: "\(fullest.mount.replacingOccurrences(of: "\\", with: "")) \(Fmt.bytes(fullest.free)) free",
-                 tint: fullest.percent >= 90 ? Theme.orange : Theme.lime, fraction: fullest.percent / 100)
+                 fraction: gpu.usage.map { $0 / 100 }, heat: Heat.load(gpu.usage))
+            Tile(label: "GPU temp", value: Fmt.temp(gpu.tempC),
+                 detail: gpu.hotspotC.map { "hot spot \(Fmt.temp($0))" } ?? Fmt.watts(gpu.powerW), tint: gpuTint,
+                 fraction: gpu.tempC.map { $0 / 100 }, heat: Heat.gpuTemp(gpu.tempC))
+            if let used = gpu.memUsed, let total = gpu.memTotal, total > 0 {
+                let percent = Double(used) / Double(total) * 100
+                Tile(label: "VRAM", value: Fmt.gb(Double(used)), detail: "of \(Fmt.bytes(total))",
+                     tint: gpuTint, fraction: percent / 100, heat: Heat.load(percent))
+            }
         }
     }
 }
 
 func hot(_ t: Double?, _ limit: Double) -> Bool { (t ?? 0) >= limit }
 
-/// One square in the collage: label, a big number, one line of detail, and a thin bar.
+/// One square in the collage: label, a ring with the value inside, and one line of detail. The ring, the value and the
+/// square itself all shift from the part's tint towards red as `heat` goes from 0 to 1.
 struct Tile: View {
     let label: String
     let value: String
     let detail: String
     let tint: Color
     let fraction: Double?
-    var valueSize: CGFloat = 46
-    /// CPU and GPU tiles also show their temperature, under the load.
-    var second: String? = nil
-    var secondDetail: String = ""
-    var secondTint: Color = Theme.text
+    let heat: Double
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 8) {
             Text(label.uppercased()).font(Theme.body(10, 800)).tracking(1).foregroundStyle(Theme.muted)
-            Spacer(minLength: 4)
-            Text(value)
-                .font(Theme.display(second == nil ? valueSize : valueSize - 6))
-                .foregroundStyle(tint)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Ring(fraction: fraction, value: value, color: tint.mix(with: Theme.red, by: heat))
             Text(detail).font(Theme.body(11, 700)).foregroundStyle(Theme.muted).lineLimit(1).minimumScaleFactor(0.8)
-            if let second {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(second).font(Theme.display(28)).foregroundStyle(secondTint).monospacedDigit()
-                    Text(secondDetail).font(Theme.body(11, 700)).foregroundStyle(Theme.muted)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.top, 4)
-            }
-            Spacer(minLength: 6)
-            Bar(fraction: fraction, tint: tint, height: 5, warnAt: 2)
-                .opacity(fraction == nil ? 0 : 1)
         }
         .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .aspectRatio(1, contentMode: .fit)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.tileRadius, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .background(GlideColor(color: Theme.surface.mix(with: Theme.red, by: heat * 0.28),
+                               cornerRadius: Theme.tileRadius))
+        .accessibilityElement()
+        .accessibilityLabel("\(label), \(value), \(detail)")
         .accessibilityIdentifier("tile-\(label)")
     }
 }
@@ -360,11 +351,13 @@ struct HistoryCard: View {
     private var series: [HistoryChart.Series] {
         let cpu = connection.cpuVendor.tint, gpu = connection.primaryGPUVendor.tint
         let c = HistoryStore.column
+        let vram = connection.sample?.gpus.first?.memTotal.map(Double.init)
+        let ram = (connection.sample?.memory.total).map(Double.init)
         switch metric {
         case .cpu: return [.init(label: "CPU", column: c("cpu"), color: cpu)]
         case .gpu: return [.init(label: "GPU", column: c("gpu"), color: gpu),
-                           .init(label: "VRAM", column: c("vram"), color: gpu.opacity(0.45))]
-        case .ram: return [.init(label: "RAM", column: c("ram"), color: Theme.lime)]
+                           .init(label: "VRAM", column: c("vram"), color: gpu.opacity(0.45), capacity: vram)]
+        case .ram: return [.init(label: "RAM", column: c("ram"), color: Theme.lime, capacity: ram)]
         case .temps: return [.init(label: "CPU", column: c("cpu_temp"), color: cpu),
                              .init(label: "GPU", column: c("gpu_temp"), color: gpu)]
         case .network: return [.init(label: "Down", column: c("net_down"), color: Theme.lime),

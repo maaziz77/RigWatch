@@ -6,6 +6,8 @@ struct HistoryChart: View {
         let label: String
         let column: Int
         let color: Color
+        /// Bytes behind 100 %. Set for memory, whose values then read in GB instead of percent.
+        var capacity: Double?
     }
 
     let points: [HistoryPoint]
@@ -94,6 +96,17 @@ struct HistoryChart: View {
         return 10 * exp
     }
 
+    private func format(_ v: Double, of s: Series) -> String {
+        if let capacity = s.capacity { return "\(Fmt.gb(v / 100 * capacity)) GB" }
+        return format(v)
+    }
+
+    /// The scale reads in GB only when everything on it is the same memory.
+    private func axisLabel(_ v: Double) -> String {
+        guard series.count == 1, let capacity = series[0].capacity else { return format(v) }
+        return v == 0 ? "0 GB" : Fmt.bytes(v / 100 * capacity)
+    }
+
     private func format(_ v: Double) -> String {
         switch unit {
         case .percent: Fmt.percent(v)
@@ -106,9 +119,10 @@ struct HistoryChart: View {
     // MARK: Drawing
 
     private func draw(_ ctx: inout GraphicsContext, size: CGSize, visible: ArraySlice<HistoryPoint>, yMax: Double) {
-        let labelWidth: CGFloat = !style.yLabels ? 0 : unit == .rate ? 62 : unit == .watts ? 44 : 36
+        let inGB = series.contains { $0.capacity != nil }
+        let labelWidth: CGFloat = !style.yLabels ? 0 : unit == .rate ? 62 : unit == .watts || inGB ? 44 : 36
         // Room on the right for the live values riding on the lines
-        let tagWidth: CGFloat = (unit == .rate ? 6.2 : unit == .watts ? 4.6 : 3.8) * style.tagSize
+        let tagWidth: CGFloat = (unit == .rate ? 6.2 : inGB ? 5 : unit == .watts ? 4.6 : 3.8) * style.tagSize
         let inset: CGFloat = style.yLabels ? 10 : 4
         let plot = CGRect(x: labelWidth, y: inset, width: max(1, size.width - labelWidth - tagWidth),
                           height: max(1, size.height - 2 * inset))
@@ -120,7 +134,7 @@ struct HistoryChart: View {
             line.addLine(to: CGPoint(x: plot.maxX, y: y))
             ctx.stroke(line, with: .color(Theme.stroke), style: StrokeStyle(lineWidth: 1, dash: f == 0 ? [] : [3, 4]))
             guard style.yLabels else { continue }
-            ctx.draw(Text(format(yMax * f)).font(Theme.body(10, 700)).foregroundStyle(Theme.muted),
+            ctx.draw(Text(axisLabel(yMax * f)).font(Theme.body(10, 700)).foregroundStyle(Theme.muted),
                      at: CGPoint(x: labelWidth - 8, y: y), anchor: .trailing)
         }
         guard let last = visible.last?.ts else {
@@ -164,7 +178,7 @@ struct HistoryChart: View {
             if let v = visible.last(where: { $0.values[s.column] != nil })?.values[s.column] {
                 let end = pts[pts.count - 1]
                 ctx.fill(Path(ellipseIn: CGRect(x: end.x - 3.5, y: end.y - 3.5, width: 7, height: 7)), with: .color(s.color))
-                tags.append((end.y, format(Double(v)), s.color))
+                tags.append((end.y, format(Double(v), of: s), s.color))
             }
         }
         // Keep the value tags from overlapping when lines are close, and inside the plot
@@ -195,7 +209,7 @@ struct HistoryChart: View {
             var text = Text(Self.ago(last - p.ts)).foregroundStyle(Theme.muted)
             for s in series {
                 let label = Text("   \(s.label) ").foregroundStyle(Theme.muted)
-                let value = Text(p.values[s.column].map { format(Double($0)) } ?? Fmt.dash).foregroundStyle(s.color)
+                let value = Text(p.values[s.column].map { format(Double($0), of: s) } ?? Fmt.dash).foregroundStyle(s.color)
                 text = Text("\(text)\(label)\(value)")
                 if let v = p.values[s.column] {
                     ctx.fill(Path(ellipseIn: CGRect(x: x - 4, y: yOf(v) - 4, width: 8, height: 8)), with: .color(s.color))
@@ -235,7 +249,7 @@ struct HistoryChart: View {
                     Circle().fill(s.color).frame(width: 8, height: 8)
                     Text(s.label).font(Theme.body(12, 700)).foregroundStyle(Theme.text)
                     if let peak = values.max() {
-                        Text("peak \(format(Double(peak)))").font(Theme.body(11, 600)).foregroundStyle(Theme.muted)
+                        Text("peak \(format(Double(peak), of: s))").font(Theme.body(11, 600)).foregroundStyle(Theme.muted)
                     }
                 }
             }

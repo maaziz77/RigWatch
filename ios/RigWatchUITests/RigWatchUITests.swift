@@ -38,7 +38,16 @@ final class RigWatchUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["pcName-2"].label, "Workstation")
         sleep(3)
         shot(app, "01-split-landscape")
-        XCTAssertTrue(app.otherElements["tile-CPU"].firstMatch.exists || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'CPU'")).firstMatch.exists)
+        for tile in ["CPU", "CPU temp", "GPU", "GPU temp", "RAM", "VRAM"] {
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "tile-\(tile)").count, 2, tile)
+        }
+        for tile in ["RAM", "VRAM"] { // GB with one decimal, not a percentage
+            let label = app.descendants(matching: .any)["tile-\(tile)"].firstMatch.label
+            XCTAssertNotNil(label.range(of: #"^V?RAM, \d+\.\d, of \d+ GB$"#, options: .regularExpression), label)
+        }
+        for gone in ["Network", "Storage"] {
+            XCTAssertFalse(app.descendants(matching: .any)["tile-\(gone)"].exists, gone)
+        }
         for metric in ["GPU", "Temps", "Network"] {
             app.buttons[metric].firstMatch.tap()
             sleep(1)
@@ -51,6 +60,17 @@ final class RigWatchUITests: XCTestCase {
         sleep(2)
         shot(app, "04-split-portrait")
         XCUIDevice.shared.orientation = .landscapeLeft
+    }
+
+    /// The stats stop while the app is open: it must say so instead of "Live".
+    func testFrozenStatsAreNotLive() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch(["-demo", "-demoFreeze", "6"])
+        XCTAssertTrue(app.staticTexts["Live"].firstMatch.waitForExistence(timeout: 10))
+        let paused = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Paused'"))
+        XCTAssertTrue(paused.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Live"].exists)
+        shot(app, "09-frozen")
     }
 
     /// Hide one PC: the other fills the screen with a graph per part, then both come back.

@@ -70,7 +70,7 @@ struct ProblemView: View {
         switch kind {
         case .connecting: connection.pc.baseURL
         case .offline where connection.lastSeen != nil:
-            "Last seen \(Fmt.ago(connection.lastSeen)). Retrying by itself."
+            "No stats for \(Fmt.duration(connection.quietFor)). Retrying by itself."
         case .offline: "Retrying by itself every few seconds."
         case .unpaired: "It was unpaired on the PC. Pair again to keep watching it."
         }

@@ -15,11 +15,14 @@ token by pairing, and the PC's owner allows it on the PC.
 ## The app
 
 - Up to two PCs. Two show as a split screen: side by side in landscape and on the Mac, stacked in portrait.
-- Per PC, a collage of square tiles: CPU and GPU (load, with their own temperature, clock and power or hot spot),
-  RAM, VRAM, network and the fullest drive. Then the history graph and the drives.
+- Per PC, six square tiles with the value inside a ring: CPU, CPU temp, RAM, GPU, GPU temp and VRAM. Each tile shifts
+  smoothly towards red as its value gets high. RAM and VRAM read in GB. Then the history graph and the drives.
+- Either PC can fill the screen on its own, with a live graph per part.
 - The history graph has a filter (CPU, GPU, RAM, Temps, Network, Disk) and a range (1 min to 1 h). The live value
   rides at the end of each line, as in MSI Afterburner. It's full as soon as the app connects, because the agent
   keeps the last hour. Drag (or hover on the Mac) to read a moment.
+- "Live" means live: the app pings each PC every 2 s and checks that its stats keep changing. If a PC stops answering
+  for 6 s (asleep, say) it reconnects; if only the stats stop, it says they're paused. Old numbers are dimmed.
 - Reconnects by itself, shows when a PC is offline, and asks to pair again if the PC unpaired it.
 - Light on the device: values update once a second without animating, graphs draw in one Canvas, and the iPad
   disconnects in the background. With two PCs streaming it uses about 3% of one CPU core (iPad Simulator and Mac).

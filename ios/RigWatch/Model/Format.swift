@@ -40,6 +40,12 @@ enum Fmt {
         return i == 0 ? "\(Int(value)) B" : String(format: value < 10 ? "%.1f %@" : "%.0f %@", value, units[i])
     }
 
+    /// "24.5": memory in GB, counted the way Windows does. The unit is written next to it.
+    static func gb(_ v: Double?) -> String {
+        guard let v else { return dash }
+        return String(format: "%.1f", v / 1_073_741_824)
+    }
+
     static func rate(_ v: Double?) -> String {
         guard let v else { return dash }
         return bytes(v) + "/s"
@@ -50,6 +56,13 @@ enum Fmt {
         if d > 0 { return "\(d)d \(h)h" }
         if h > 0 { return "\(h)h \(m)m" }
         return "\(m)m"
+    }
+
+    /// "12s", "3m", "2h 5m": how long something has been quiet.
+    static func duration(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)s" }
+        if seconds < 3600 { return "\(seconds / 60)m" }
+        return "\(seconds / 3600)h \(seconds % 3600 / 60)m"
     }
 
     static func ago(_ date: Date?, now: Date = .now) -> String {
