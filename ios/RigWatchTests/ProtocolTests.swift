@@ -44,7 +44,7 @@ struct ProtocolTests {
         #expect(c.receive(Data(Self.hello.utf8)) == "hello")
         #expect(c.cpuVendor == .amd)
         c.receive(Data(Self.sample.utf8))
-        #expect(c.state == .live)
+        #expect(c.state == .connecting) // the agent's cached sample proves nothing yet
         #expect(c.primaryGPUVendor == .nvidia)
         #expect(c.history.points.count == 1)
         let reply = #"{"type":"history","id":1,"fields":["ts","cpu","gpu","ram"],"rows":[[1.0,10,null,50],[2.0,20,5,51]]}"#
@@ -53,6 +53,44 @@ struct ProtocolTests {
         #expect(c.history.points.map(\.ts) == [1.0, 2.0, 1797552596.302])
         #expect(c.history.points[1].values[HistoryStore.column("cpu")] == 20)
         #expect(c.history.points[0].values[HistoryStore.column("gpu")] == nil)
+        c.receive(Data(Self.sample.utf8)) // the same one again is still not live
+        #expect(c.state == .connecting)
+        c.receive(Data(Self.sample.replacingOccurrences(of: #""seq": 2, "ts": 1797552596.302"#,
+                                                        with: #""seq": 3, "ts": 1797552597.302"#).utf8))
+        #expect(c.state == .live)
+        c.stop()
+        #expect(c.state == .connecting) // not receiving: no longer live
+    }
+
+    @Test func linkHealth() {
+        let t0 = ContinuousClock.now
+        func at(_ s: Double) -> ContinuousClock.Instant { t0 + .milliseconds(Int(s * 1000)) }
+        var h = LinkHealth(now: t0)
+        #expect(h.verdict(now: at(5)) == .waiting)
+        #expect(h.verdict(now: at(11)) == .dead) // never answered
+        h.heard(now: at(1))
+        h.sample(seq: 1, ts: 100, now: at(1))
+        #expect(h.verdict(now: at(1)) == .waiting)
+        h.sample(seq: 2, ts: 101, now: at(2))
+        #expect(h.verdict(now: at(2)) == .live)
+        // The agent keeps answering but repeats itself: stalled, not live
+        h.heard(now: at(8))
+        h.sample(seq: 2, ts: 101, now: at(8))
+        #expect(h.verdict(now: at(8)) == .stalled)
+        h.sample(seq: 3, ts: 108, now: at(9))
+        #expect(h.verdict(now: at(9)) == .live)
+        // No pong: dead, even though the socket is open
+        #expect(h.verdict(now: at(15)) == .dead)
+        // Slower agents get more patience
+        h.interval = .seconds(5)
+        h.heard(now: at(20))
+        #expect(h.verdict(now: at(21)) == .live)
+    }
+
+    @Test func heat() {
+        #expect(Heat.load(nil) == 0 && Heat.load(30) == 0 && Heat.load(100) == 1)
+        #expect(Heat.cpuTemp(70) == 0.5)
+        #expect(Heat.gpuTemp(90) == 1)
     }
 
     @Test(arguments: [

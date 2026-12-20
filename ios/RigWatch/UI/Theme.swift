@@ -15,6 +15,9 @@ enum Theme {
     /// Problems and warnings only.
     static let orange = Color(hex: 0xFF9B2F)
 
+    /// Where a value's colour heads as it gets high.
+    static let red = Color(hex: 0xFF3B30)
+
     static let cardRadius: CGFloat = 28
     static let tileRadius: CGFloat = 22
     static let sheetRadius: CGFloat = 36

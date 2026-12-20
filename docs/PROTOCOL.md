@@ -113,6 +113,10 @@ should show a dash, not 0.
 | `{"type": "ping", "ts": 123}` | Latency check; the agent answers `pong` |
 | `{"type": "history", "seconds": 3600, "max_points": 900, "id": 1}` | The agent's recent history (below) |
 
+An open socket doesn't prove the PC is there: when it sleeps or the network drops, the socket just goes quiet. Clients
+should ping every few seconds, reconnect when no `pong` comes back, and treat stats as live only while `seq`/`ts` change.
+The first `sample` after `hello` is the agent's latest cached one and can be old.
+
 ### History
 
 The agent keeps the last `history_minutes` (from `hello`, default 60) so graphs are full as soon as the app connects.

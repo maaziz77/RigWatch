@@ -18,7 +18,10 @@ struct SavedPC: Codable, Identifiable, Equatable {
 final class PCConnection: Identifiable {
     enum State: Equatable {
         case connecting
+        /// New stats are arriving and the agent answers pings.
         case live
+        /// The agent answers pings, but its stats stopped moving.
+        case stalled
         case offline(String)
         /// The PC refused this device's token: it was unpaired on the PC.
         case unauthorized
@@ -29,12 +32,18 @@ final class PCConnection: Identifiable {
     private(set) var state: State = .connecting
     private(set) var hello: Hello?
     private(set) var sample: Sample?
+    /// When the numbers on screen last changed.
     private(set) var lastSeen: Date?
+    /// Whole seconds since then, kept current by the watchdog so views can show it.
+    private(set) var quietFor = 0
     let history = HistoryStore()
 
     @ObservationIgnored private var token: String
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
+    @ObservationIgnored private var watchdog: Task<Void, Never>?
+    @ObservationIgnored private var health = LinkHealth()
+    @ObservationIgnored private var closedByWatchdog = false
     @ObservationIgnored private var failures = 0
     @ObservationIgnored var demo: DemoFeed?
 
@@ -57,7 +66,7 @@ final class PCConnection: Identifiable {
 
     /// The stream is down but the last data is recent: show it with a "Reconnecting" pill rather than the offline page.
     var isStale: Bool {
-        if case .offline = state, sample != nil, let lastSeen, Date.now.timeIntervalSince(lastSeen) < 20 { return true }
+        if case .offline = state, sample != nil, quietFor < 20 { return true }
         return false
     }
 
@@ -65,6 +74,15 @@ final class PCConnection: Identifiable {
 
     func start() {
         guard loop == nil else { return }
+        health = LinkHealth()
+        closedByWatchdog = false
+        watchdog = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                self.checkHealth()
+            }
+        }
         if let demo {
             loop = Task { [weak self] in await demo.run { self?.receive($0) } }
             return
@@ -75,8 +93,35 @@ final class PCConnection: Identifiable {
     func stop() {
         loop?.cancel()
         loop = nil
+        watchdog?.cancel()
+        watchdog = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
+        // Nothing is being received any more, so don't keep claiming to be live.
+        if state != .unauthorized { state = .connecting }
+    }
+
+    /// Once a second: is the link really alive, and are the stats still moving?
+    private func checkHealth() {
+        if let lastSeen {
+            let quiet = Int(Date.now.timeIntervalSince(lastSeen))
+            let shown = quiet < 3 ? 0 : quiet // normal jitter: no need to redraw for it
+            if shown != quietFor { quietFor = shown }
+        }
+        guard socket != nil || demo != nil else { return } // between attempts
+        if demo != nil { health.heard() } // made-up PCs have nobody to ping
+        switch health.verdict() {
+        case .dead:
+            // Ends the session straight away (a close handshake would wait for a PC that's gone); run() reconnects.
+            closedByWatchdog = true
+            socket?.cancel()
+            socket = nil
+            state = .offline("No answer")
+        case .stalled:
+            if state != .stalled { state = .stalled }
+        case .waiting, .live:
+            break // becoming live is decided by the sample itself
+        }
     }
 
     func retryNow() {
@@ -100,8 +145,11 @@ final class PCConnection: Identifiable {
                 return
             } catch {
                 if state == .unauthorized { return }
+                if Task.isCancelled { return }
                 failures += 1
-                state = .offline(Self.describe(error))
+                // After the watchdog closed a silent socket the error only says "cancelled"; its own reason is better.
+                if !closedByWatchdog { state = .offline(Self.describe(error)) }
+                closedByWatchdog = false
             }
             if state == .unauthorized || Task.isCancelled { return }
             let delays: [Double] = [1, 2, 3, 5, 10]
@@ -114,9 +162,23 @@ final class PCConnection: Identifiable {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let task = URLSession.shared.webSocketTask(with: request)
         task.maximumMessageSize = 4 << 20
+        health = LinkHealth()
         socket = task
         task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
+        let pinger = Task { [weak self] in
+            var n = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: LinkHealth.pingEvery)
+                guard let self, !Task.isCancelled else { return }
+                n += 1
+                self.send(["type": "ping", "ts": n])
+            }
+        }
+        defer {
+            pinger.cancel()
+            task.cancel(with: .goingAway, reason: nil)
+            if socket === task { socket = nil }
+        }
         while !Task.isCancelled {
             let message: URLSessionWebSocketTask.Message
             do {
@@ -149,16 +211,21 @@ final class PCConnection: Identifiable {
         switch type {
         case "sample":
             guard let s = try? Wire.decoder.decode(Sample.self, from: data) else { return type }
+            let fresh = health.sample(seq: s.seq, ts: s.ts)
             sample = s
-            lastSeen = .now
             history.append(s)
+            guard fresh else { return type }
+            lastSeen = .now
+            if quietFor != 0 { quietFor = 0 }
             if state != .live { state = .live }
             failures = 0
         case "hello":
             guard let h = try? Wire.decoder.decode(Hello.self, from: data) else { return type }
             if hello != h { hello = h }
-            if state != .live { state = .live }
-            failures = 0
+            health.interval = .milliseconds(h.intervalMs)
+            health.heard()
+        case "pong":
+            health.heard()
         case "history":
             if let reply = try? Wire.decoder.decode(HistoryReply.self, from: data) { history.replace(with: reply) }
         default:

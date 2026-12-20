@@ -36,7 +36,10 @@ final class DemoFeed: Sendable {
                                                              "gpu_power", "cpu_power"],
                       "rows": (0..<720).map { i in row(t: now - Double(720 - i) * 5) }]))
         var seq = 0
-        while !Task.isCancelled {
+        // `-demoFreeze N` stops the stats after N seconds, to see what a hung agent looks like.
+        let args = ProcessInfo.processInfo.arguments
+        let freezeAfter = args.firstIndex(of: "-demoFreeze").flatMap { $0 + 1 < args.count ? Int(args[$0 + 1]) : nil }
+        while !Task.isCancelled, seq < freezeAfter ?? .max {
             seq += 1
             deliver(json(sample(seq: seq, t: Date.now.timeIntervalSince1970)))
             try? await Task.sleep(for: .seconds(1))

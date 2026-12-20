@@ -52,6 +52,13 @@ enum Fmt {
         return "\(m)m"
     }
 
+    /// "12s", "3m", "2h 5m": how long something has been quiet.
+    static func duration(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)s" }
+        if seconds < 3600 { return "\(seconds / 60)m" }
+        return "\(seconds / 3600)h \(seconds % 3600 / 60)m"
+    }
+
     static func ago(_ date: Date?, now: Date = .now) -> String {
         guard let date else { return "never" }
         let s = Int(now.timeIntervalSince(date))
