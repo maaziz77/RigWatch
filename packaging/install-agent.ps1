@@ -5,7 +5,7 @@
 .DESCRIPTION
     - Copies the built agent (build\dist\rigwatch-agent) to "C:\Program Files\RigWatch".
     - Keeps its settings, token and log in "C:\ProgramData\RigWatch", readable only by SYSTEM and Administrators.
-    - Registers the scheduled task "RigWatch Agent": runs as SYSTEM at startup, restarts if it stops.
+    - Registers the scheduled task "RigWatch Agent": runs as SYSTEM at startup, started again within 2 minutes if it stops.
     - Adds a firewall rule for the agent's port, limited to Tailscale addresses (100.64.0.0/10).
     - With -PawnIO, also installs the PawnIO driver that LibreHardwareMonitor needs for CPU sensors.
     - Installs the tray app (build\dist\rigwatch-tray) and the scheduled task "RigWatch Tray", which starts it at
@@ -89,10 +89,14 @@ Get-NetFirewallRule -DisplayName $TaskName -ErrorAction SilentlyContinue | Remov
 New-NetFirewallRule -DisplayName $TaskName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
     -RemoteAddress "100.64.0.0/10" -Program $Exe -Profile Any | Out-Null
 
-# 6. Scheduled task: SYSTEM, at startup, restart on failure, no time limit
+# 6. Scheduled task: SYSTEM, at startup, no time limit. "Restart on failure" doesn't cover a program that exits with an
+# error, so a second trigger starts the task every 2 minutes; while the agent runs, IgnoreNew makes that a no-op.
 $action = New-ScheduledTaskAction -Execute $Exe -WorkingDirectory $InstallDir `
     -Argument "--data-dir `"$DataDir`" --log-file `"$DataDir\agent.log`" --wait-tailscale 300"
-$trigger = New-ScheduledTaskTrigger -AtStartup
+$trigger = @(
+    (New-ScheduledTaskTrigger -AtStartup),
+    (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2))
+)
 $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `

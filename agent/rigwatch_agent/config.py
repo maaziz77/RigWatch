@@ -7,12 +7,18 @@ The token is created on first start and kept in the data folder (`token`).
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import secrets
 import socket
 import sys
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+from .files import write_durable
+
+log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 8766
 MIN_INTERVAL_MS = 250
@@ -47,7 +53,11 @@ class Settings:
         settings = cls()
         path = data_dir / "config.json"
         if path.is_file():
-            raw = json.loads(path.read_text(encoding="utf-8-sig"))  # Windows PowerShell writes a BOM
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8-sig"))  # Windows PowerShell writes a BOM
+            except ValueError as e:
+                log.error("%s is damaged (%s): using the defaults", path, e)
+                raw = {}
             known = {f.name for f in fields(cls)}
             for key, value in raw.items():
                 if key in known:
@@ -59,12 +69,13 @@ class Settings:
 def load_or_create_token(data_dir: Path) -> str:
     path = data_dir / "token"
     if path.is_file():
-        token = path.read_text(encoding="utf-8").strip()
-        if token:
+        token = path.read_text(encoding="utf-8", errors="replace").strip()
+        if re.fullmatch(r"[\x21-\x7e]+", token):
             return token
-    data_dir.mkdir(parents=True, exist_ok=True)
+        if token:  # e.g. all zero bytes after a power cut, which anyone could guess
+            log.error("%s is damaged: making a new one", path)
     token = secrets.token_urlsafe(32)
-    path.write_text(token, encoding="utf-8")
+    write_durable(path, token)
     if sys.platform != "win32":
         path.chmod(0o600)
     return token

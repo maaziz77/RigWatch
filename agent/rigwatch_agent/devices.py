@@ -5,10 +5,15 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import secrets
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from .files import write_durable
+
+log = logging.getLogger(__name__)
 
 
 def _hash(token: str) -> str:
@@ -30,23 +35,40 @@ class Device:
 class DeviceRegistry:
     def __init__(self, data_dir: Path):
         self.path = data_dir / "devices.json"
+        # A second copy, written whenever a device is added or removed, so it never brings back an unpaired one.
+        self.backup = data_dir / "devices.backup.json"
         self.devices: dict[str, Device] = {}
-        if self.path.is_file():
-            for raw in json.loads(self.path.read_text(encoding="utf-8-sig")):
-                d = Device(**raw)
-                self.devices[d.id] = d
+        self._load()
 
-    def _save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps([asdict(d) for d in self.devices.values()], indent=2), encoding="utf-8")
-        tmp.replace(self.path)
+    def _load(self):
+        """A damaged list must not keep the agent from starting: use the backup, or start with no devices."""
+        for path in (self.path, self.backup):
+            if not path.is_file():
+                continue
+            try:
+                devices = [Device(**raw) for raw in json.loads(path.read_text(encoding="utf-8-sig"))]
+            except (ValueError, TypeError) as e:
+                log.error("%s is damaged (%s)", path, e)
+                path.replace(path.with_name(path.name + ".damaged"))
+                continue
+            self.devices = {d.id: d for d in devices}
+            if path == self.backup:
+                log.warning("Paired devices restored from %s", path)
+            self._save(backup=True)
+            return
+        # Nothing readable: no devices, so each one has to pair again
+
+    def _save(self, backup: bool = False):
+        text = json.dumps([asdict(d) for d in self.devices.values()], indent=2)
+        if backup:
+            write_durable(self.backup, text)
+        write_durable(self.path, text)
 
     def add(self, name: str) -> tuple[Device, str]:
         token = secrets.token_urlsafe(32)
         device = Device(id=secrets.token_hex(4), name=name, token_sha256=_hash(token), created=round(time.time()))
         self.devices[device.id] = device
-        self._save()
+        self._save(backup=True)
         return device, token
 
     def find(self, token: str) -> Device | None:
@@ -63,7 +85,7 @@ class DeviceRegistry:
     def revoke(self, device_id: str) -> Device | None:
         device = self.devices.pop(device_id, None)
         if device:
-            self._save()
+            self._save(backup=True)
         return device
 
     def list(self) -> list[dict]:

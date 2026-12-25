@@ -101,7 +101,15 @@ def main(argv=None):
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, handlers=handlers,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("websockets").setLevel(logging.WARNING)
+    try:
+        return start(args)
+    except Exception:
+        # As a scheduled task nobody sees stderr: without this line the agent would just vanish
+        log.exception("Agent stopped")
+        return 1
 
+
+def start(args) -> int:
     settings = Settings.load(args.data_dir)
     for key in ("port", "bind", "interval_ms", "name", "lhm_dir"):
         if getattr(args, key) is not None:
@@ -148,9 +156,6 @@ def main(argv=None):
         asyncio.run(server.run(hosts, settings.port))
     except KeyboardInterrupt:
         pass
-    except Exception:
-        log.exception("Agent stopped")
-        return 1
     finally:
         collector.close()
     return 0
